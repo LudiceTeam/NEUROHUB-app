@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://web.nexi.center/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://web.nexi.center/chatgpt-v-rossii/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://web.nexi.center/claude-v-rossii/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://web.nexi.center/generaciya-kartinok/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://web.nexi.center/generaciya-video/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://web.nexi.center/ozvuchka-teksta/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
 </urlset>
