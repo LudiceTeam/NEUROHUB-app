@@ -323,5 +323,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
     prefetch() { loadModels(); loadItems(); },
     hide() { st.visible = false; stopPolling(); el.querySelectorAll("audio").forEach((a) => a.pause()); },
     focus() { prompt.focus(); },
+    // Fills the prompt (the welcome tour's examples) and puts the cursor at its end.
+    setPrompt(text) { prompt.value = text; prompt.dispatchEvent(new Event("input")); prompt.focus(); },
   };
 }

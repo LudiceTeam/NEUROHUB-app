@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { createModelPicker, modelLabel, VOICE_MODELS, IMAGE_MODELS, VIDEO_MODELS, MUSIC_MODELS } from "./model-picker.js";
 import { FREE_MODELS, PREMIUM_MODELS, WEB_SEARCH_PLANS, webSearchModel } from "./config.js";
-import { h, icon, toast, errorText, markdown, promptModal, confirmModal } from "./dom.js";
+import { h, icon, toast, errorText, markdown, modal, promptModal, confirmModal } from "./dom.js";
 import { openProfile } from "./profile.js";
 import { streakInfo } from "./streak.js";
 import { setupSidebar } from "./sidebar.js";
@@ -18,6 +18,7 @@ import { shareChatModal } from "./share.js";
 import { moveToFolderModal, tagsModal } from "./folders.js";
 import { applyAppearance, cachedPerks, cachePerks, hasPerks, loadPrefs } from "./appearance.js";
 import { LANGUAGES, languageName, preferredLanguage, setPreferredLanguage, translateMarkdown } from "./translate.js";
+import { lang } from "./i18n.js";
 import { openLightbox } from "./lightbox.js";
 import { audioCard } from "./audio-card.js";
 import { handleBillingReturn, openPlans } from "./billing.js";
@@ -28,6 +29,20 @@ import { gptEditor, gptAvatar } from "./gpts.js";
 const PLAN_PHOTOS = { Starter: 3, Basic: 5, Plus: 5, Premium: 5, Max: 5, Elite: 5 };
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const PINNED_KEY = "veora_pinned";
+const WELCOMED_KEY = "veora_welcomed";   // the welcome tour was shown in this browser
+// Welcome tour: one example per mode; a tap opens the mode with the prompt filled in.
+const WELCOME_TRIES = [
+  { mode: "chat", icon: "chat", title: "Ask anything", text: "Study, work, code, advice — answers from the best models",
+    en: "Explain how compound interest works with a simple example", ru: "Объясни на простом примере, как работают сложные проценты" },
+  { mode: "photo", icon: "gallery", title: "Create an image", text: "Describe a picture and get it in seconds",
+    en: "A cozy wooden cabin in snowy mountains at night, warm light in the windows, photorealistic",
+    ru: "Уютный деревянный домик в заснеженных горах ночью, тёплый свет в окнах, фотореализм" },
+  { mode: "video", icon: "film", title: "Make a video", text: "Turn an idea or a photo into a short clip",
+    en: "A golden retriever puppy running through autumn leaves, slow motion, cinematic",
+    ru: "Щенок золотистого ретривера бежит по осенним листьям, замедленная съёмка, кинематографично" },
+  { mode: "music", icon: "music", title: "Write a song", text: "Pick a mood and get a track with vocals",
+    en: "Upbeat summer pop song about a road trip with friends", ru: "Весёлая летняя поп-песня о поездке с друзьями на машине" },
+];
 const MODE_MODELS_KEY = "veora_mode_models";   // { chat, photo, video, music, voice }: last model per mode
 const SUGGESTIONS = [
   ["bulb", "Explain quantum computing like I'm 12"],
@@ -560,6 +575,7 @@ export function renderApp(root, logout) {
           : h("h1", {}, `How can I help${name}?`),
         activeGpt() && h("p", { class: "gpt-welcome-note" }, "Your custom GPT is on. Its instructions apply to every message."),
         h("p", { class: "muted" }, "Ask anything here. To make a picture, a video, a song or a voice-over, switch the mode at the top."),
+        h("button", { class: "btn link welcome-tour-link", type: "button", onclick: openWelcome }, "What can Veora do?"),
         h("div", { class: "suggestions" }, SUGGESTIONS.map(([iconName, text], i) => h("button", {
           class: "suggestion", type: "button", style: `--i:${i}`,
           onclick: () => { textarea.value = text; autosize(); textarea.focus(); },
@@ -591,7 +607,7 @@ export function renderApp(root, logout) {
     if (m.audio) body.push(h("div", { class: "gen-audio" }, audioCard(m.audio, { label: voiceLabel(m.model) })));
     if (m.video) body.push(h("video", { src: m.video, controls: true, playsinline: true, class: "gen-video" }));
     if (m.videoTask || m.videoPending) body.push(videoGeneratingCard(m));
-    const el = h("div", { class: `msg assistant${m.fresh ? " enter" : ""}${m.arrived ? " arrive" : ""}` },
+    const el = h("div", { class: `msg assistant${m.fresh ? " enter" : ""}${m.arrived ? " arrive" : ""}${m.streaming ? " streaming" : ""}` },
       h("div", { class: "avatar" }, h("img", { src: "logo.png", alt: "" })),
       h("div", { class: "msg-body" },
         m.model && h("div", { class: "msg-model" }, modelLabel(m.model)),
@@ -870,12 +886,20 @@ export function renderApp(root, logout) {
     if (!state.messages.length) renderThread();
   }
 
+  let welcomeChecked = false;
   async function loadChats() {
     try {
       const data = (await api.chats()) || {};
       state.chats = Object.entries(data);
     } catch (e) {
       toast(errorText(e));
+    }
+    // A brand-new account (no chats yet) gets the welcome tour once.
+    if (!welcomeChecked) {
+      welcomeChecked = true;
+      let seen = true;
+      try { seen = Boolean(localStorage.getItem(WELCOMED_KEY)); localStorage.setItem(WELCOMED_KEY, "1"); } catch { /* ignore */ }
+      if (!seen && !state.chats.length) setTimeout(openWelcome, 500);
     }
     state.loading.chats = false;
     renderChats();
@@ -1283,23 +1307,79 @@ export function renderApp(root, logout) {
     renderPreviews();
     renderThread();
 
+    // Text answers are printed as the model writes them; web search sends its sources at the end, so it waits.
+    const streaming = !video && !files.length && !(webSearch && canWebSearch());
+    let res = null;
     try {
       // Documents are read into text first; the answer request carries that text.
       const read = docs.length ? (await api.readFiles(docs)).files : null;
-      const res = video
+      res = video
         ? await api.askVideo(state.chatId, text, video)
         : files.length
         ? await api.askPhoto(state.chatId, text, files, webSearch && canWebSearch(), read)
+        : streaming
+        ? await api.askTextStream(state.chatId, text, read, (piece) => {
+          reply.text = (reply.text || "") + piece;
+          reply.pending = false;
+          reply.streaming = true;
+          renderStreaming(reply);
+        })
         : await api.askText(state.chatId, text, null, null, webSearch && canWebSearch(), read);
-      applyReply(reply, res);
+      if (res?.streamed) reply.model = res.model || (state.model === "auto" ? null : state.model);
+      else applyReply(reply, res);
     } catch (e) {
       reply.error = errorText(e);
     }
-    reply.arrived = true;
+    // A streamed answer is already on screen; only the others reveal their blocks.
+    reply.arrived = !reply.streaming;
+    reply.streaming = false;
     reply.pending = false;
     renderThread();
     setSending(false);
     await afterSend(knownChats);
+  }
+
+  // ---------- welcome tour ----------
+  function openWelcome() {
+    const studios = { photo: photoStudio, video: videoStudio, music: musicStudio };
+    return modal("Welcome to Veora", (close) => h("div", { class: "welcome-tour" },
+      h("p", { class: "muted" }, "Here's what you can do. Tap a card to try it right away."),
+      h("div", { class: "welcome-cards" }, WELCOME_TRIES.map((tryIt) => h("button", {
+        class: "welcome-card", type: "button",
+        onclick: async () => {
+          close();
+          const example = lang === "ru" ? tryIt.ru : tryIt.en;
+          if (tryIt.mode === "chat") {
+            await switchMode(MODES[0]);
+            textarea.value = example;
+            autosize();
+            textarea.focus();
+            return;
+          }
+          await switchMode(MODES.find((m) => m.id === tryIt.mode));
+          if (modeOf(state.model) === tryIt.mode) studios[tryIt.mode].setPrompt(example);
+        },
+      }, h("span", { class: "welcome-card-icon" }, icon(tryIt.icon)),
+        h("strong", {}, tryIt.title),
+        h("small", {}, tryIt.text)))),
+      h("p", { class: "welcome-free" }, isPaid()
+        ? "Your plan unlocks every model and studio. Switch modes at the top any time."
+        : "Free plan: 25 credits a day for chat and 1 Pro request a month — enough for your first image or song."),
+      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "button", onclick: () => close() }, "Start"))), { wide: true });
+  }
+
+  // Redraws only the answer being streamed, at most once a frame, and keeps the view pinned to the bottom.
+  let streamFrame = 0;
+  function renderStreaming(m) {
+    if (streamFrame) return;
+    streamFrame = requestAnimationFrame(() => {
+      streamFrame = 0;
+      const el = thread.children[state.messages.indexOf(m)];
+      if (!el) return;   // another chat is open now
+      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+      el.replaceWith(renderMessage(m));
+      if (atBottom) scroller.scrollTop = scroller.scrollHeight;
+    });
   }
 
   // Studio "Generate speech": a voice-model /ask_text call stored in the open chat.

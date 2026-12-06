@@ -2134,3 +2134,30 @@ textarea.improving {
 .vs-swap-notes { resize: vertical; min-height: 60px; font-size: 14px; }
 .vs-consent { display: flex; align-items: flex-start; gap: 10px; font-size: 12.5px; line-height: 1.45; color: var(--muted); cursor: pointer; }
 .vs-consent input { width: 17px; height: 17px; margin: 1px 0 0; flex: none; accent-color: var(--accent); }
+
+/* the answer being streamed ends with a blinking caret */
+.msg.assistant.streaming .md > :last-child::after {
+  content: ""; display: inline-block; width: .5em; height: 1.05em; margin-left: 2px; vertical-align: -.15em;
+  border-radius: 2px; background: var(--accent); animation: caret 1s steps(2, start) infinite;
+}
+@keyframes caret { to { visibility: hidden; } }
+
+/* ---------- welcome tour (first visit) ---------- */
+.welcome-tour { display: flex; flex-direction: column; gap: 16px; }
+.welcome-tour > p { margin: 0; }
+.welcome-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.welcome-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px; text-align: left;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev); color: var(--text);
+  transition: border-color .15s, background .15s, translate .2s;
+}
+.welcome-card:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev)); translate: 0 -2px; }
+.welcome-card strong { font-size: 15px; }
+.welcome-card small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.welcome-card-icon {
+  display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 8px; border-radius: 11px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent);
+}
+.welcome-free { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--bg-soft); color: var(--muted); font-size: 13px; line-height: 1.45; }
+.welcome-tour-link { margin-top: 2px; color: var(--accent); font-size: 14px; }
+@media (max-width: 520px) { .welcome-cards { grid-template-columns: 1fr; } .welcome-card { flex-direction: row; align-items: center; gap: 12px; } .welcome-card-icon { margin: 0; flex: none; } .welcome-card small { display: none; } }

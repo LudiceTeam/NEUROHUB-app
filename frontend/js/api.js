@@ -108,6 +108,51 @@ async function request(path, opts = {}) {
 
 const post = (path, body, extra) => request(path, { method: "POST", body, ...extra });
 
+// POST that may answer with server-sent events ({"delta"}…, then {"done"} or {"error"}); onDelta gets each piece.
+// A JSON answer (images, voice, errors) is returned as is. Token refresh and bans work like request().
+async function streamPost(path, body, onDelta, retried = false) {
+  const headers = { "Content-Type": "application/json" };
+  if (tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
+  const res = await fetch(config.API_BASE + path, { method: "POST", headers, body: JSON.stringify(body) });
+  if (!res.ok || !(res.headers.get("Content-Type") || "").includes("text/event-stream")) {
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (res.ok) return data;
+    const error = new ApiError(res.status, data?.detail ?? data?.error ?? res.statusText);
+    if (res.status === 403 && error.message === "Access denied") onBanned();
+    const tokenRejected = res.status === 401 && ["Token expired", "Could not validate credentials"].includes(error.message);
+    if (!tokenRejected || retried || !tokens.refresh) throw error;
+    try { await refreshTokens(); } catch (refreshError) {
+      if (refreshError instanceof ApiError && refreshError.status === 401) { tokens.clear(); onLogout(); }
+      throw error;
+    }
+    return streamPost(path, body, onDelta, true);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut;
+    while ((cut = buffer.indexOf("\n\n")) >= 0) {
+      const line = buffer.slice(0, cut).replace(/^data: /, "");
+      buffer = buffer.slice(cut + 2);
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.delta) onDelta(event.delta);
+      else if (event.error) throw new ApiError(400, event.error);
+      else if (event.done) result = event;
+    }
+  }
+  if (!result) throw new ApiError(500, "The answer was cut off. Please try again.");
+  return { streamed: true, model: result.model };
+}
+
 export const api = {
   // auth
   sendCode: (email) => post("/send/code", { email }, { auth: false }),
@@ -211,6 +256,11 @@ export const api = {
     chat_id, request: text, ...(voice_id ? { voice_id, voice_model } : {}), ...(web_search ? { web_search } : {}),
     ...(files?.length ? { files: files.map(({ name, text: body }) => ({ name, text: body })) } : {}),
   }),
+  // Like askText, but the text answer arrives piece by piece through onDelta (see streamPost).
+  askTextStream: (chat_id, text, files, onDelta) => streamPost("/ask_text", {
+    chat_id, request: text, stream: true,
+    ...(files?.length ? { files: files.map(({ name, text: body }) => ({ name, text: body })) } : {}),
+  }, onDelta),
   readFiles: (files) => {
     const form = new FormData();
     for (const f of files) form.append("files", f);

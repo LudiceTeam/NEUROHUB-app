@@ -1,6 +1,7 @@
 import math
 from fastapi import Depends,HTTPException,Request,FastAPI,Header,status,File,UploadFile,Form
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel,EmailStr,Field
 import uvicorn
 import json
@@ -1901,6 +1902,27 @@ async def ask_chat_gpt(request: str | List, user_model:str, web_search:bool = Fa
 
 
 
+async def stream_chat_gpt(request:str, user_model:str):
+    """Same text answer as ask_chat_gpt, yielded piece by piece as the model writes it (no web search)."""
+    extra_body = {}
+    if user_model in REASONING_MODELS:
+        extra_body["reasoning"] = {"effort": REASONING_MODELS[user_model]}
+    stream = await client.chat.completions.create(
+        model = user_model,
+        messages = [{"role": "user", "content": [{"type": "text", "text": request}]}],
+        max_tokens = MAX_OUTPUT_TOKENS * 2 if "thinking" in user_model or user_model in REASONING_MODELS else MAX_OUTPUT_TOKENS,
+        stream = True,
+        **({"extra_body": extra_body} if extra_body else {})
+    )
+    async for chunk in stream:
+        if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+            yield chunk.choices[0].delta.content
+
+
+def sse(data:dict) -> str:
+    return f"data: {json.dumps(data, ensure_ascii = False)}\n\n"
+
+
 def decrypt_gpt_field(value:str) -> str:
     # Older edits were stored unencrypted; show those as they are instead of failing.
     try:
@@ -2103,6 +2125,7 @@ class AskText(BaseModel):
     voice_model:Optional[str] = None   # key of CLONE_MODELS for voice_id (see /voices/models)
     web_search:Optional[bool] = False  # let the model search the web (costs WEB_SEARCH_CREDITS extra)
     files:Optional[List[AttachedFile]] = None   # text of attached documents from /files/read
+    stream:Optional[bool] = False      # text answers come as server-sent events: {"delta"}… then {"done"} or {"error"}
 
 @app.post("/ask_text")
 @limiter.limit("20/minute")
@@ -2392,6 +2415,51 @@ async def ask_text_handler(request:Request,req:AskText,user_data_jwt:dict = Depe
             if user_nano_req <= 0:
                 raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST,detail = "Doesnt have requests")
 
+
+        async def save_answer(response:str):
+            """Charges for the answer and stores it with the question (also after a stream)."""
+            if user_model in expensive_models_full:
+                await minus_one_req_nano(user_id)
+            else:
+                await minus_requests(user_id, credits)
+            await create_message(
+                user_id = user_id,
+                chat_id = chat_id,
+                message = encrypt(message_text,os.getenv("HASH_MESSAGES_KEY")),
+                response = encrypt(response,os.getenv("HASH_MESSAGES_KEY")),
+                model_name = user_model
+            )
+            await update_chat_last_message_date(chat_id)
+            await write_record(user_id = user_id)
+            if not await plus_one_streak_day(user_id = user_id):
+                await reset_streak(user_id = user_id)
+
+        # Web search adds its sources after the answer, so it stays a single response.
+        if req.stream and not web_search:
+            async def events():
+                text = ""
+                try:
+                    async for piece in stream_chat_gpt(promt, user_model):
+                        text += piece
+                        yield sse({"delta": piece})
+                except asyncio.CancelledError:
+                    # The tab was closed mid-answer: keep (and charge for) what the model already wrote.
+                    if text.strip():
+                        await asyncio.shield(save_answer(text.strip()))
+                    raise
+                except Exception:
+                    logger.exception("STREAM ERROR")
+                if not text.strip():
+                    yield sse({"error": "Error while generating"})
+                    return
+                try:
+                    await save_answer(text.strip())
+                except Exception:
+                    logger.exception("STREAM SAVE ERROR")
+                yield sse({"done": True, "model": user_model})
+
+            return StreamingResponse(events(), media_type = "text/event-stream",
+                headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
         response = await ask_chat_gpt(promt,user_model,web_search)
 
