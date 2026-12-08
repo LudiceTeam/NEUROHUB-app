@@ -7,7 +7,8 @@ import asyncio
 import logging
 import uuid
 from typing import List,Optional,Dict
-from sqlalchemy import select,func
+from sqlalchemy import select,func,case
+from backend.database.chats_database.chats_models import chats_table
 from datetime import datetime,timezone,timedelta
 from backend.api.psw_hash import decrypt,encrypt
 from backend.api.config import database_url,async_engine,MAX_HISTORY_CHARS
@@ -135,23 +136,67 @@ async def delete_chat_messages(chat_id:str):
                 logger.exception("MESSAGE SQL ERROR")
                 return
 
+def first_message_preview(encrypted:str | None) -> str:
+    """Chat title made from its first message: 14 characters, capitalized."""
+    if encrypted is None:
+        return ""
+    decoded_message = decrypt(encrypted,os.getenv("HASH_MESSAGES_KEY"))
+    if len(decoded_message) > 14:
+        return (decoded_message[:14] + "...").capitalize()
+    return decoded_message.capitalize()
+
+
 async def get_chat_first_message(chat_id:str) -> str:
     async with AsyncSession(async_engine) as conn:
         try:
             stmt = select(messages_table.c.message_text).where(messages_table.c.chat_id == chat_id).order_by(messages_table.c.created_at.asc()).limit(1)
             res = await conn.execute(stmt)
-            data = res.scalar_one_or_none()
-
-            if data is not None:
-                decoded_message = decrypt(data,os.getenv("HASH_MESSAGES_KEY"))
-                if len(decoded_message) > 14:
-                    result = decoded_message[:14] + "..."
-                    return result.capitalize()
-                return decoded_message.capitalize()
-            return ""
+            return first_message_preview(res.scalar_one_or_none())
         except Exception:
             logger.exception("MESSAGES SQL ERROR")
             return ""
+
+
+async def get_user_chat_list(user_id:str) -> List[tuple] | None:
+    """[(chat_id, title)] of the user's chats in one query: pinned first, then the latest active.
+    The title is the chat's name, or a preview of its first message when it has none.
+    None on a database error (the caller can fall back to the per-chat queries)."""
+    first_message = (
+        select(messages_table.c.message_text)
+        .where(messages_table.c.chat_id == chats_table.c.chat_id)
+        .order_by(messages_table.c.created_at.asc())
+        .limit(1)
+        .correlate(chats_table)
+        .scalar_subquery()
+    )
+    stmt = select(
+        chats_table.c.chat_id,
+        chats_table.c.name,
+        # Only chats without a name need their first message.
+        case((func.coalesce(chats_table.c.name, "") == "", first_message), else_ = None).label("first_message"),
+    ).where(
+        chats_table.c.user_id == user_id
+    ).order_by(
+        chats_table.c.pinned.is_(True).desc(),
+        chats_table.c.last_message_at.desc(),
+    )
+    async with AsyncSession(async_engine) as conn:
+        try:
+            rows = (await conn.execute(stmt)).fetchall()
+        except Exception:
+            logger.exception("MESSAGES SQL ERROR")
+            return None
+    result:List[tuple] = []
+    for chat_id, name, encrypted in rows:
+        if name:
+            result.append((chat_id, name))
+            continue
+        try:
+            result.append((chat_id, first_message_preview(encrypted)))
+        except Exception:
+            logger.exception("CHAT TITLE DECRYPT ERROR")
+            result.append((chat_id, ""))
+    return result
 
 async def get_chat_messages_for_front_end(chat_id:str) -> List:
 

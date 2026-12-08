@@ -1,4 +1,4 @@
-from sqlalchemy import MetaData,Table,Column,String,ARRAY
+from sqlalchemy import MetaData,Table,Column,String,ARRAY,Index
 
 
 metadata_obj = MetaData()
@@ -11,3 +11,6 @@ folders_table = Table(
     Column("folder_name",String),
     Column("tags",ARRAY(String))
 )
+
+# Same indexes as scripts/add_indexes.sql (create_all makes them on a new database).
+Index("ix_folders_user", folders_table.c.user_id)

@@ -1,4 +1,4 @@
-from sqlalchemy import Column,Table,MetaData,String,Integer,Boolean,DateTime
+from sqlalchemy import Column,Table,MetaData,String,Integer,Boolean,DateTime,Index
 
 
 metadata_obj = MetaData()
@@ -21,3 +21,6 @@ videos_table = Table(
     Column("in_studio",Boolean),      # made in the video studio (chat videos live in their chat)
     Column("created_at",DateTime(timezone=True))
 )
+
+# Same indexes as scripts/add_indexes.sql (create_all makes them on a new database).
+Index("ix_videos_user", videos_table.c.user_id)

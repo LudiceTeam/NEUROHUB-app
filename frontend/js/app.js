@@ -2,7 +2,7 @@ import { startI18n } from "./i18n.js";
 import { api, tokens, setOnLogout, setOnBanned, rememberRef } from "./api.js";
 import { listenForInstall } from "./pwa.js";
 import { renderLogin } from "./auth.js";
-import { renderApp } from "./chat.js";
+import { renderApp, clearChatsCache } from "./chat.js";
 import { renderLanding } from "./landing.js";
 import { resetAppearance, cachePerks } from "./appearance.js";
 import { renderSharedChat, SHARE_PARAM } from "./share.js";
@@ -57,28 +57,43 @@ function start() {
   }
 }
 
-// A banned account sees only the ban notice. If the check itself fails (network), open the app:
-// the server still refuses every request from a banned account and that brings the notice up.
+// A banned account sees only the ban notice. The app opens at once and the ban is checked alongside
+// (not before it: that cost every visit a whole round trip). The server refuses every request from a
+// banned account anyway, and that 403 brings the notice up too (showBanned).
 let banned = false;
 let openRun = 0;
-async function openApp() {
-  const run = ++openRun;
-  let info = null;
+const signedIn = () => Boolean(tokens.access || tokens.refresh);
+
+async function banDetails() {
   try {
     const res = await api.banInfo();
-    if (res?.status === "banned") info = res.ban_info;
-  } catch { /* fall through */ }
-  if (run !== openRun || !(tokens.access || tokens.refresh)) return;
-  banned = Boolean(info);
-  if (banned) renderBanned(root, info, { onLogout: logout });
-  else renderApp(root, logout);
+    return res?.status === "banned" ? res.ban_info : null;
+  } catch { return null; }
 }
 
-function showBanned() {
-  if (banned || !(tokens.access || tokens.refresh)) return;
+function showBanNotice(info) {
   banned = true;
   document.querySelectorAll("dialog").forEach((d) => d.remove());
-  openApp();
+  renderBanned(root, info, { onLogout: logout });
+}
+
+async function openApp() {
+  const run = ++openRun;
+  banned = false;
+  renderApp(root, logout);
+  const info = await banDetails();
+  if (run === openRun && signedIn() && info) showBanNotice(info);
+}
+
+// Any request answered with 403 "Access denied".
+async function showBanned() {
+  if (banned || !signedIn()) return;
+  banned = true;   // the other 403s of the same page load wait for this check
+  const run = ++openRun;
+  const info = await banDetails();
+  if (run !== openRun || !signedIn()) return;
+  if (info) showBanNotice(info);
+  else banned = false;
 }
 
 let onLegal = false;
@@ -96,6 +111,7 @@ function logout() {
   banned = false;
   openRun++;
   tokens.clear();
+  clearChatsCache();
   cachePerks(false);
   resetAppearance();
   document.querySelectorAll("dialog").forEach((d) => d.remove());

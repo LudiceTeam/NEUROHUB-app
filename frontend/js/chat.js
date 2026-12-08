@@ -74,6 +74,12 @@ const SCENARIOS = [
     ru: "Напиши короткий живой пост для Telegram-канала про " },
 ];
 const EXPANDED_KEY = "veora_open_folders";
+const CHATS_CACHE_KEY = "veora_chats_cache";
+
+// Signing out must not leave the chat titles of this account for the next one.
+export function clearChatsCache() {
+  try { localStorage.removeItem(CHATS_CACHE_KEY); } catch { /* ignore */ }
+}
 const DRAG_TYPE = "text/veora-chat";
 
 export function renderApp(root, logout) {
@@ -97,6 +103,28 @@ export function renderApp(root, logout) {
     streak: null,         // streakInfo() of /streak/get
   };
   const arrived = new Set();   // chat ids that animate in on the next render
+
+  // The last chat list and folders are kept in localStorage and shown at once on the next visit,
+  // while the fresh ones load. Cleared on logout (clearChatsCache in app.js).
+  function saveChatsCache() {
+    try {
+      localStorage.setItem(CHATS_CACHE_KEY, JSON.stringify({
+        chats: state.chats, folders: state.folders, folderOf: [...state.folderOf],
+      }));
+    } catch { /* full or private mode: just no cache */ }
+  }
+  const fromCache = (() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(CHATS_CACHE_KEY));
+      if (!Array.isArray(cached?.chats)) return false;
+      state.chats = cached.chats;
+      state.folders = Array.isArray(cached.folders) ? cached.folders : [];
+      state.folderOf = new Map(Array.isArray(cached.folderOf) ? cached.folderOf : []);
+      state.loading.chats = false;
+      state.loading.folders = false;
+      return true;
+    } catch { return false; }
+  })();
 
   // ---------- layout ----------
   const chatList = h("nav", { class: "chat-list", "aria-label": "Chats" });
@@ -377,7 +405,8 @@ export function renderApp(root, logout) {
 
   // The splash waits for chats and profile; folders keep the sidebar skeleton until they arrive.
   function booting() {
-    return state.loading.chats || state.loading.profile;
+    // With cached chats the app is usable right away; the profile fills in by itself.
+    return state.loading.chats || (state.loading.profile && !fromCache);
   }
 
   function hideSplash() {
@@ -925,6 +954,7 @@ export function renderApp(root, logout) {
     try {
       const data = (await api.chats()) || {};
       state.chats = Object.entries(data);
+      saveChatsCache();
     } catch (e) {
       toast(errorText(e));
     }
@@ -1089,6 +1119,7 @@ export function renderApp(root, logout) {
         api.folderChats(f.folder_id).then((r) => r?.result || []).catch(() => [])));
       state.folderOf = new Map();
       state.folders.forEach((f, i) => lists[i].forEach((chatId) => state.folderOf.set(chatId, f.folder_id)));
+      saveChatsCache();
     } catch (e) {
       if (e.status !== 401) toast(errorText(e));
     }

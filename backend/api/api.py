@@ -26,7 +26,7 @@ from backend.database.jwt_database.jwt_core import create_refresh_token_db,get_u
 from backend.database.email_code_db.email_core import create_code,check_code
 from backend.database.chats_database.chats_core import create_chat,delete_chat,get_user_chats,update_chat_last_message_date,get_chats_order,add_chat_to_folder,get_folder_chats,delete_folder,delete_chat_from_folder,update_chat_name,get_chat_name,pin_unpin_chat,get_pinned_chats_order
 from backend.database.ai_choose_db.ai_core import create_default_user_model_name,get_user_model_name,change_user_model_name
-from backend.database.messages_database.messages_core import create_message,get_chat_messages,get_chat_first_message,delete_chat_messages,get_chat_messages_for_front_end,count_model_messages,get_today_models_usage,get_total_models_usage,get_chat_messages_2,update_image_response_url,set_message_response,get_all_generated_images
+from backend.database.messages_database.messages_core import get_user_chat_list,create_message,get_chat_messages,get_chat_first_message,delete_chat_messages,get_chat_messages_for_front_end,count_model_messages,get_today_models_usage,get_total_models_usage,get_chat_messages_2,update_image_response_url,set_message_response,get_all_generated_images
 from backend.database.apple_notification_log.apple_core import create_new_log,is_notification_exists
 from backend.database.transaction_db.transaction_core import create_new_trasacrion,is_transaction_exists,get_user_by_original_transaction_id,update_transaction
 from backend.database.stats_db.stats_core import write_models_stats,get_date_last_update,get_models_stats
@@ -3066,6 +3066,14 @@ async def get_user_chats_handler(request:Request,user_data:dict = Depends(get_cu
                     user_id = user_id
                 )
 
+        await update_last_online(device_id)
+
+        # One query for the whole list (names and first messages included).
+        chat_list = await get_user_chat_list(user_id)
+        if chat_list is not None:
+            return {chat_id: without_files(title) for chat_id, title in chat_list}
+
+        # Fallback: the old way, a few queries per chat.
         user_chats = await get_chats_order(user_id)
 
         pinned_chats = await get_pinned_chats_order(
@@ -3091,8 +3099,6 @@ async def get_user_chats_handler(request:Request,user_data:dict = Depends(get_cu
             return {}
 
         result = {}
-
-        await update_last_online(device_id)
 
         # chat_id and its first message as in Veora app
         for chat_id in user_chats:

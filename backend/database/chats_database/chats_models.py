@@ -1,4 +1,4 @@
-from sqlalchemy import Table,Column,String,MetaData,DateTime,Boolean
+from sqlalchemy import Table,Column,String,MetaData,DateTime,Boolean,Index
 
 
 metadata_obj = MetaData()
@@ -15,3 +15,6 @@ chats_table = Table(
     Column("name",String),
     Column("last_message_at",DateTime(timezone=True))
 )
+
+# Same indexes as scripts/add_indexes.sql (create_all makes them on a new database).
+Index("ix_chats_user_last_message", chats_table.c.user_id, chats_table.c.last_message_at.desc())
