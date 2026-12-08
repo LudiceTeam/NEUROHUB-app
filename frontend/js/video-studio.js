@@ -4,10 +4,14 @@ import { mark } from "./model-picker.js";
 import { openOffer } from "./billing.js";
 import { improveButton } from "./prompt-improve.js";
 import { VIDEO_ACCEPT, isVideoFile, isAnyVideoFile, videoSeconds } from "./files.js";
+import { isImageFile, prepareImage } from "./image-prep.js";
 
 const SETTINGS_KEY = "veora_video_settings";
 const MAX_FRAME_BYTES = 5 * 1024 * 1024;     // backend MAX_IMAGE_SIZE
-const FRAME_TYPES = "image/jpeg,image/png,image/webp";
+// Any photo the browser or the server can read; big ones are scaled down here, small or very long ones
+// are adjusted on the server (fit_for_video), so the user doesn't have to care about sizes.
+const FRAME_ACCEPT = "image/*,.heic,.heif";
+const FRAME_RULES = "JPG, PNG, WebP or HEIC up to 5 MB. Veora fits the size to the model automatically.";
 const POLL_MS = 6000;
 const PAID_PLANS = ["Starter", "Basic", "Plus", "Premium", "Max", "Elite"];
 const IDEAS = [
@@ -168,7 +172,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
   function frameSlot(type, label) {
     const frame = st.frames[type];
     const input = h("input", {
-      type: "file", accept: FRAME_TYPES, hidden: true,
+      type: "file", accept: FRAME_ACCEPT, hidden: true,
       onchange: () => { setFrame(type, input.files[0]); input.value = ""; },
     });
     const slot = h("div", {
@@ -189,14 +193,18 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     return slot;
   }
 
-  function setFrame(type, file) {
+  async function setFrame(type, file) {
     const old = st.frames[type];
     if (old) URL.revokeObjectURL(old.url);
     st.frames[type] = null;
     if (file) {
-      if (!FRAME_TYPES.split(",").includes(file.type)) toast("Use a JPG, PNG or WebP image.");
-      else if (file.size > MAX_FRAME_BYTES) toast("Image is too large");
-      else st.frames[type] = { file, url: URL.createObjectURL(file) };
+      if (!isImageFile(file)) toast("This isn't a picture. Use a JPG, PNG, WebP or HEIC photo.");
+      else {
+        // Large photos are scaled down and re-encoded, so a 12 MB phone shot still fits the 5 MB limit.
+        const ready = await prepareImage(file);
+        if (ready.size > MAX_FRAME_BYTES) toast("The picture is larger than 5 MB. Take a screenshot of it or save it as JPG.");
+        else st.frames[type] = { file: ready, url: URL.createObjectURL(ready) };
+      }
     }
     renderSettings();
   }
@@ -291,7 +299,8 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
         h("div", { class: "vs-field" },
           h("div", { class: "vs-field-head" }, h("span", {}, "Pictures"), h("small", {}, "Optional")),
           h("div", { class: "vs-frames" }, frameSlot("first_frame", "Picture"), frameSlot("last_frame", "Picture")),
-          h("p", { class: "vs-hint" }, "E.g. a monkey, a cat or a cartoon hero that should be in the video. Then write what to do in the prompt.")));
+          h("p", { class: "vs-hint" }, "E.g. a monkey, a cat or a cartoon hero that should be in the video. Then write what to do in the prompt."),
+          h("p", { class: "vs-hint" }, FRAME_RULES)));
       renderFooter();
       return;
     }
@@ -303,7 +312,8 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
         h("div", { class: "vs-frames" },
           m.frames.includes("first_frame") && frameSlot("first_frame", "Start frame"),
           m.frames.includes("last_frame") && frameSlot("last_frame", "End frame")),
-        h("p", { class: "vs-hint" }, "Add a photo to animate it. With an end frame the clip moves from one image to the other.")),
+        h("p", { class: "vs-hint" }, "Add a photo to animate it. With an end frame the clip moves from one image to the other."),
+        h("p", { class: "vs-hint" }, FRAME_RULES)),
 
       h("div", { class: "vs-field" },
         h("div", { class: "vs-field-head" }, h("span", {}, "Model")),

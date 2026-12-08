@@ -49,7 +49,7 @@ from backend.api.config import IMAGE_MODEL_SPECS,IMAGE_ASPECT_RATIOS,IMAGE_RESOL
 from backend.database.images_db.images_core import migrate_images_table,create_image_job,set_image_job_result,get_user_image_jobs,get_image_job,delete_image_job
 from backend.database.payments_db.payments_core import migrate_payments_tables,save_payment,get_payment as get_yk_payment,claim_payment,set_payment_status,get_subscription,upsert_subscription,due_subscriptions
 from backend.api import yookassa_client
-from backend.api.images_util import to_model_format,data_url,UnsupportedImage
+from backend.api.images_util import to_model_format,fit_for_video,sniff_image_type,data_url,UnsupportedImage
 from backend.api.config import PLAN_PRICES_RUB,PLAN_TITLES,RENEWAL_RETRIES,REASONING_MODELS,WEB_SEARCH_RESULTS,WEB_SEARCH_CREDITS,WEB_SEARCH_PLANS,WEB_SEARCH_MODELS,WATERMARK_PLANS
 from backend.api.watermark import add_watermark
 from backend.api.file_text import extract_text,extension,UnsupportedFile,DOC_EXTENSIONS
@@ -1424,6 +1424,8 @@ async def read_frame(upload:UploadFile | None, frame_type:str) -> dict | None:
         data, mime = await asyncio.to_thread(to_model_format, data, mime)
     except UnsupportedImage:
         raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unsupported image type")
+    # Small or very long pictures are adjusted so the video model doesn't refuse them.
+    data, mime = await asyncio.to_thread(fit_for_video, data, mime)
     return {"frame_type": frame_type, "url": f"data:{mime};base64,{base64.b64encode(data).decode()}"}
 
 
@@ -1616,6 +1618,18 @@ VIDEO_TIMEOUT_SECONDS = 15 * 60
 _video_jobs:set = set()   # references to running jobs so asyncio doesn't garbage-collect them
 
 
+def video_frame_url(b64:str) -> str:
+    """data: URL of a chat photo (base64) adjusted to what video models accept. Blocking."""
+    try:
+        data = base64.b64decode(b64)
+    except Exception:
+        return data_url(b64)
+    fitted, mime = fit_for_video(data, sniff_image_type(data[:16]))
+    if fitted is data:
+        return data_url(b64)
+    return f"data:{mime};base64,{base64.b64encode(fitted).decode()}"
+
+
 def start_video_task(**kwargs) -> None:
     job = asyncio.create_task(process_video_task(**kwargs))
     _video_jobs.add(job)
@@ -1623,12 +1637,22 @@ def start_video_task(**kwargs) -> None:
 
 
 def video_error_text(raw:str) -> str:
-    """Short reason shown to the user; the full error stays in the log."""
+    """Short reason shown to the user: what went wrong and what to do. The full error stays in the log."""
     low = raw.lower()
+    if "privacy" in low or "real person" in low or "real people" in low:
+        return "This model doesn't accept photos of real people. Use a drawing, an animal or a picture without a recognizable face."
     if any(word in low for word in ("moderat", "safety", "policy", "sensitive", "violat")):
         return "Blocked by the model's safety filter. Try rephrasing the prompt or using another photo."
+    if "image" in low and any(word in low for word in ("pixel", "width", "height", "aspect ratio", "resolution", "dimension")):
+        return "The picture doesn't fit the model: it's too small or too long. Use a photo of at least 300×300 px, not wider than 2.5:1."
+    if "image" in low and any(word in low for word in ("format", "decode", "corrupt", "invalid image")):
+        return "The model couldn't read the picture. Save it as JPG or PNG and try again."
+    if "video" in low and any(word in low for word in ("duration", "too short", "too long")):
+        return "The clip length doesn't fit the model. Use a clip of 4–10 seconds."
     if "timed out" in low:
         return "The model took too long. Please try again."
+    if any(code in low for code in (" 429", " 502", " 503", " 504", "overloaded", "rate limit")):
+        return "The video service is busy right now. Please try again in a few minutes."
     return "The video couldn't be generated. Please try again."
 
 
@@ -1662,7 +1686,7 @@ async def process_video_task(task_id:str, prompt:str | List, model:str, message_
             body["seed"] = seed
         # Chat: the first attached photo becomes the first frame. Studio: frames come ready as data URLs.
         if images_list and not frames:
-            frames = [{"frame_type": "first_frame", "url": data_url(images_list[0])}]
+            frames = [{"frame_type": "first_frame", "url": await asyncio.to_thread(video_frame_url, images_list[0])}]
         if frames:
             body["frame_images"] = [{
                 "type": "image_url",
@@ -1711,10 +1735,11 @@ async def process_video_task(task_id:str, prompt:str | List, model:str, message_
 
     except Exception as e:
         logger.exception("VIDEO GENERATION ERROR")
-        await set_video_result(task_id, "failed", error = video_error_text(str(e)))
+        reason = video_error_text(str(e))
+        await set_video_result(task_id, "failed", error = reason)
         await refund_video_credits(user_id, cost)
         if message_id:
-            await set_message_response(message_id, "⚠️ The video couldn't be generated. Your video credit was refunded — please try again.")
+            await set_message_response(message_id, f"⚠️ {reason} Your video credit was refunded.")
         return ""
 
 
