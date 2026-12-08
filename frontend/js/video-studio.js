@@ -1,5 +1,6 @@
 import { api } from "./api.js";
-import { h, icon, toast, errorText, confirmModal, modal } from "./dom.js";
+import { h, icon, toast, errorText, confirmModal } from "./dom.js";
+import { openVideoViewer } from "./video-viewer.js";
 import { mark } from "./model-picker.js";
 import { openOffer } from "./billing.js";
 import { improveButton } from "./prompt-improve.js";
@@ -437,14 +438,16 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     const started = v.created_at ? Date.parse(v.created_at) : Date.now();
     let media;
     if (v.status === "completed" && v.url) {
-      const video = h("video", { src: v.url, muted: true, loop: true, playsinline: true, preload: "metadata" });
+      // "#t=0.1" makes browsers paint the first frame instead of a black box; a shimmer shows until it's there.
+      const video = h("video", { src: `${v.url}#t=0.1`, muted: true, loop: true, playsinline: true, preload: "metadata" });
       video.muted = true;
       media = h("button", {
-        class: "vs-media", type: "button", style: `aspect-ratio:${w}/${hh}`, "aria-label": "Play video",
+        class: "vs-media thumb", type: "button", style: `aspect-ratio:${w}/${hh}`, "aria-label": "Play video",
         onclick: () => openViewer(v),
         onmouseenter: () => video.play().catch(() => {}),
         onmouseleave: () => { video.pause(); },
-      }, video, h("span", { class: "vs-badge" }, `${v.duration ?? ""}s`));
+      }, video, h("span", { class: "vs-play", "aria-hidden": "true" }, icon("play")), h("span", { class: "vs-badge" }, `${v.duration ?? ""}s`));
+      video.addEventListener("loadeddata", () => media.classList.add("ready"), { once: true });
     } else if (working) {
       media = h("div", { class: "vs-media working", style: `aspect-ratio:${w}/${hh}` },
         h("div", { class: "vs-working" },
@@ -499,13 +502,23 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     gallery.replaceChildren(...st.items.map(card));
   }
 
+  // Fullscreen player; the arrows go through every finished clip of the studio.
   function openViewer(v) {
-    modal(v.prompt?.length > 60 ? `${v.prompt.slice(0, 60)}…` : v.prompt || "Video", () => {
-      const video = h("video", { class: "vs-viewer", src: v.url, controls: true, autoplay: true, loop: true, playsinline: true });
-      return h("div", { class: "stack" }, video,
-        h("div", { class: "row end" },
-          h("a", { class: "btn", href: v.url, target: "_blank", rel: "noopener", download: "" }, "Download")));
-    }, { wide: true });
+    const done = st.items.filter((x) => x.status === "completed" && x.url);
+    openVideoViewer(done.map((x) => ({
+      url: x.url,
+      prompt: x.prompt,
+      ratio: x.aspect_ratio,
+      name: `veora-video-${x.id}.mp4`,
+      meta: [
+        st.models.find((m) => m.id === x.model)?.name,
+        x.duration && `${x.duration}s`,
+        x.resolution,
+        x.aspect_ratio,
+        x.audio && "With sound",
+      ],
+      actions: [{ label: "Use these settings", icon: "refresh", onClick: (close) => { close(); reuse(x); } }],
+    })), Math.max(0, done.indexOf(v)));
   }
 
   function reuse(v) {

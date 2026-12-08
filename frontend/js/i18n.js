@@ -335,6 +335,16 @@ const RU = {
   "The model couldn't read the picture. Save it as JPG or PNG and try again.": "Модель не смогла прочитать картинку. Сохраните её в JPG или PNG и попробуйте снова.",
   "The clip length doesn't fit the model. Use a clip of 4–10 seconds.": "Длина ролика не подходит модели. Нужен ролик от 4 до 10 секунд.",
   "The video service is busy right now. Please try again in a few minutes.": "Сервис видео сейчас перегружен. Попробуйте через пару минут.",
+  // Video viewer (video-viewer.js).
+  "Video viewer": "Просмотр видео",
+  "Previous video": "Предыдущее видео",
+  "Next video": "Следующее видео",
+  "Open in a new tab": "Открыть в новой вкладке",
+  "Loading video…": "Загружаю видео…",
+  "Couldn't load the video.": "Не удалось загрузить видео.",
+  "The link may have expired. Close the viewer and open the video again.": "Возможно, ссылка устарела. Закройте просмотр и откройте видео снова.",
+  "Copy prompt": "Скопировать промпт",
+  "Prompt copied": "Промпт скопирован",
 };
 
 const tr = (s) => RU[s] || s;

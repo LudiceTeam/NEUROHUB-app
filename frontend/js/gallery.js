@@ -1,6 +1,7 @@
 import { api } from "./api.js";
-import { h, icon, toast, errorText, modal } from "./dom.js";
+import { h, icon, toast, errorText } from "./dom.js";
 import { openLightbox } from "./lightbox.js";
+import { openVideoViewer } from "./video-viewer.js";
 import { audioCard } from "./audio-card.js";
 import { modelLabel } from "./model-picker.js";
 
@@ -83,7 +84,7 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
     count.textContent = st.loading ? "" : `${n}${st.more ? "+" : ""} ${n === 1 ? "item" : "items"}`;
   }
 
-  function tile(x, images) {
+  function tile(x, images, videos) {
     const actions = h("div", { class: "gal-actions" },
       h("a", { class: "gal-action", href: x.url, target: "_blank", rel: "noopener", download: "", "aria-label": "Download", title: "Download",
         onclick: (e) => e.stopPropagation() }, icon("download")),
@@ -100,11 +101,11 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
         h("div", { class: "gal-audio-foot" }, h("small", { class: "muted" }, modelLabel(x.model || "")), actions));
     }
     if (x.kind === "video") {
-      const video = h("video", { src: x.url, muted: true, loop: true, playsinline: true, preload: "metadata" });
+      const video = h("video", { src: `${x.url}#t=0.1`, muted: true, loop: true, playsinline: true, preload: "metadata" });
       video.muted = true;
       return h("button", {
         class: "gal-tile video", type: "button", "aria-label": "Play video",
-        onclick: () => openVideo(x),
+        onclick: () => openVideo(x, videos),
         onmouseenter: () => video.play().catch(() => {}),
         onmouseleave: () => video.pause(),
       }, video, h("span", { class: "gal-play", "aria-hidden": "true" }, icon("play")), caption, actions);
@@ -117,14 +118,17 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
     }, img, caption, actions);
   }
 
-  function openVideo(x) {
-    modal(x.prompt?.length > 60 ? `${x.prompt.slice(0, 60)}…` : x.prompt || "Video", () =>
-      h("div", { class: "stack" },
-        h("video", { class: "vs-viewer", src: x.url, controls: true, autoplay: true, loop: true, playsinline: true }),
-        h("div", { class: "row end" },
-          x.chat_id && h("button", { class: "btn ghost", type: "button", onclick: () => { document.querySelector("dialog")?.remove(); close(); onOpenChat(x.chat_id); } }, "Open chat"),
-          navigator.share && h("button", { class: "btn", type: "button", onclick: () => shareFile(x) }, icon("share"), "Share"),
-          h("a", { class: "btn", href: x.url, target: "_blank", rel: "noopener", download: "" }, "Download"))), { wide: true });
+  // Fullscreen player; the arrows go through the videos of the current list.
+  function openVideo(x, videos) {
+    openVideoViewer(videos.map((v) => ({
+      url: v.url,
+      prompt: v.prompt,
+      meta: [v.studio ? "Video studio" : modelLabel(v.model || "")],
+      actions: [
+        v.chat_id && { label: "Open chat", icon: "chat", onClick: (closeViewer) => { closeViewer(); close(); onOpenChat(v.chat_id); } },
+        navigator.share && { label: "Share", icon: "share", onClick: () => shareFile(v) },
+      ].filter(Boolean),
+    })), Math.max(0, videos.indexOf(x)));
   }
 
   function render() {
@@ -150,6 +154,7 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
     }
     // Grouped by day, newest first; images open in the lightbox with every image of the current filter.
     const images = list.filter((x) => x.kind === "image");
+    const videos = list.filter((x) => x.kind === "video");
     const groups = new Map();
     for (const x of list) {
       const label = dayLabel(x.created_at);
@@ -159,8 +164,8 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
     body.replaceChildren(
       ...[...groups].map(([label, xs]) => h("section", { class: "gal-section" },
         h("h3", { class: "gal-day" }, label),
-        h("div", { class: "gal-grid" }, xs.filter((x) => x.kind !== "audio").map((x) => tile(x, images))),
-        xs.some((x) => x.kind === "audio") && h("div", { class: "gal-audio-list" }, xs.filter((x) => x.kind === "audio").map((x) => tile(x, images))))),
+        h("div", { class: "gal-grid" }, xs.filter((x) => x.kind !== "audio").map((x) => tile(x, images, videos))),
+        xs.some((x) => x.kind === "audio") && h("div", { class: "gal-audio-list" }, xs.filter((x) => x.kind === "audio").map((x) => tile(x, images, videos))))),
       st.more && h("div", { class: "gal-more" },
         h("button", { class: "btn", type: "button", disabled: st.loading, onclick: () => load(false) }, st.loading ? "Loading…" : "Load more")));
   }
