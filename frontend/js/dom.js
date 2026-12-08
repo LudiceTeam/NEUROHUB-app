@@ -58,6 +58,9 @@ export function icon(name) {
     mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
     chat: "M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
     alert: "M12 3l10 18H2zM12 10v5M12 18h.01",
+    bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
+    phone: "M7 3h10v18H7zM11 18h2",
+    gift: "M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-1.5-3-5-3.5-5-1.5S10 7 12 7zM12 7c1.5-3 5-3.5 5-1.5S14 7 12 7z",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -97,7 +100,9 @@ const ERRORS = {
   "GPT limit": "You can have up to 20 custom GPTs. Delete one to add another.",
   "GPT not found": "This GPT no longer exists.",
   "Upgrade required": "This model is included with every paid plan.",
-  "No video credits": "You've used this month's video generations. They refill monthly — or upgrade for more.",
+  "Unknown pack": "This pack isn't available.",
+  "Payment service is unavailable": "Payment is temporarily unavailable. Try again in a few minutes.",
+  "No video credits": "You're out of video credits. Get a video pack or a plan with videos.",
   "Already subscribed": "You already have a plan. Cancel it in “Manage subscription” before switching.",
   "No Stripe subscription": "We couldn't find a subscription bought on this site for your account.",
   "Invalid subscription plan": "This plan isn't available.",

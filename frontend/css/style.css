@@ -2161,3 +2161,71 @@ textarea.improving {
 .welcome-free { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--bg-soft); color: var(--muted); font-size: 13px; line-height: 1.45; }
 .welcome-tour-link { margin-top: 2px; color: var(--accent); font-size: 14px; }
 @media (max-width: 520px) { .welcome-cards { grid-template-columns: 1fr; } .welcome-card { flex-direction: row; align-items: center; gap: 12px; } .welcome-card-icon { margin: 0; flex: none; } .welcome-card small { display: none; } }
+
+/* ---------- scenarios on the empty chat (3 per row, 2 on phones) ---------- */
+.suggestions.scenarios { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.suggestions.scenarios .suggestion { font-weight: 500; }
+@media (max-width: 640px) { .suggestions.scenarios { grid-template-columns: repeat(2, minmax(0, 1fr)); } .suggestions.scenarios .suggestion { font-size: 13px; padding: 10px; } }
+
+/* ---------- bottom bar: install the app / turn on notifications ---------- */
+.app-bar {
+  position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 90; translate: -50% 0;
+  display: flex; align-items: center; gap: 12px; width: min(520px, calc(100vw - 24px)); padding: 12px 12px 12px 14px;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--bg-elev); box-shadow: var(--shadow);
+  animation: fade-up-soft .4s cubic-bezier(.2, .8, .2, 1) both;
+}
+.app-bar-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 11px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.app-bar-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; font-size: 13px; line-height: 1.35; }
+.app-bar-text span { color: var(--muted); }
+.app-bar-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+@media (max-width: 520px) { .app-bar { flex-wrap: wrap; } .app-bar-text { flex-basis: calc(100% - 60px); } .app-bar-actions { width: 100%; justify-content: flex-end; } }
+.install-steps ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+
+/* ---------- packs and the offer at the limit ---------- */
+.plans-compare { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.45; background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev)); }
+.plans-compare .icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent); }
+.packs-title { margin: 8px 0 0; font-size: 16px; }
+.packs { display: flex; flex-direction: column; gap: 8px; }
+.packs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pack-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev); }
+.pack-card.popular { border-color: var(--accent); }
+.pack-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pack-text { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+.pack-text strong { font-size: 16px; }
+.pack-text span { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.offer > p { margin: 0; }
+.offer-plans { align-self: center; }
+@media (max-width: 560px) { .packs-grid { grid-template-columns: 1fr; } }
+
+/* ---------- account: bonus, invites, notifications ---------- */
+.bonus-note { display: flex; align-items: center; gap: 8px; margin: -4px 0 0; }
+.bonus-note .icon { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.invite { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev)); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border)); }
+.invite p { margin: 0; }
+.invite-head { display: flex; align-items: flex-start; gap: 12px; }
+.invite-head h3 { margin: 0 0 2px; font-size: 16px; }
+.invite-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 11px; color: var(--accent-text); background: var(--accent); }
+.invite-link { display: flex; gap: 8px; }
+.invite-link .input { flex: 1; min-width: 0; font-size: 13px; }
+.invite-link .btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.invite-link .btn .icon { width: 15px; height: 15px; }
+@media (max-width: 520px) { .invite-link { flex-wrap: wrap; } .invite-link .input { flex-basis: 100%; } .invite-link .btn { flex: 1; justify-content: center; } }
+.notify-settings { display: flex; flex-direction: column; gap: 10px; }
+.notify-settings h3, .notify-settings p { margin: 0; }
+.notify-settings .sub-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.notify-settings .sub-row-text small { color: var(--muted); font-size: 12.5px; }
+.notify-settings .sub-row + .sub-row { border-top: 1px solid color-mix(in srgb, var(--text) 6%, transparent); }
+
+/* ---------- streak: a Pro request every few days ---------- */
+.streak-bonus { display: flex; align-items: center; gap: 10px; }
+.streak-bonus-dots { display: flex; gap: 4px; flex: none; }
+.streak-bonus-dots i { width: 10px; height: 10px; border-radius: 50%; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.streak-bonus-dots i.on { background: var(--accent); }
+
+/* ---------- photo studio trends, free video hint ---------- */
+.ps-trends { display: flex; align-items: center; gap: 8px; margin-top: 12px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.ps-trends::-webkit-scrollbar { display: none; }
+.ps-trends-label { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 13px; font-weight: 600; color: var(--accent); }
+.ps-trends-label .icon { width: 15px; height: 15px; }
+.ps-trend { flex: none; padding: 7px 12px; border-radius: 999px; white-space: nowrap; }
+.vs-trial { color: var(--accent); font-weight: 500; }

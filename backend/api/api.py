@@ -1,7 +1,7 @@
 import math
 from fastapi import Depends,HTTPException,Request,FastAPI,Header,status,File,UploadFile,Form
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse,HTMLResponse
 from pydantic import BaseModel,EmailStr,Field
 import uvicorn
 import json
@@ -21,7 +21,7 @@ import logging
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
 from backend.api.auth import create_access_token,create_refresh_token
-from backend.database.main_database.main_core import create_user,subscribe,unsubscribe,minus_one_req,minus_one_req_nano,profile,get_user_data_for_jwt,get_user_state,get_user_email_by_user_id,get_user_avatar_and_name,renew_sub,refil_all_requests,update_user_avatar,get_user_profile_pict_url,change_name,get_user_plan,minus_one_video,plus_one_video,take_video_credits,refund_video_credits,take_premium_requests,refund_premium_requests,minus_requests,migrate_table as migrate_main_table
+from backend.database.main_database.main_core import create_user,subscribe,unsubscribe,minus_one_req,minus_one_req_nano,profile,get_user_data_for_jwt,get_user_state,get_user_email_by_user_id,get_user_avatar_and_name,renew_sub,refil_all_requests,update_user_avatar,get_user_profile_pict_url,change_name,get_user_plan,minus_one_video,plus_one_video,take_video_credits,refund_video_credits,take_premium_requests,refund_premium_requests,minus_requests,add_bonus,set_referrer,count_referrals,referral_code,migrate_table as migrate_main_table
 from backend.database.jwt_database.jwt_core import create_refresh_token_db,get_user_refresh_token,update_refresh_token,delete_jwt_tokens
 from backend.database.email_code_db.email_core import create_code,check_code
 from backend.database.chats_database.chats_core import create_chat,delete_chat,get_user_chats,update_chat_last_message_date,get_chats_order,add_chat_to_folder,get_folder_chats,delete_folder,delete_chat_from_folder,update_chat_name,get_chat_name,pin_unpin_chat,get_pinned_chats_order
@@ -54,6 +54,9 @@ from backend.api.config import PLAN_PRICES_RUB,PLAN_TITLES,RENEWAL_RETRIES,REASO
 from backend.api.watermark import add_watermark
 from backend.api.file_text import extract_text,extension,UnsupportedFile,DOC_EXTENSIONS
 from backend.api.config import MAX_DOCS,MAX_DOC_SIZE,MAX_DOC_CHARS,DOC_CREDITS
+from backend.api import notify
+from backend.database.notify_db.notify_core import migrate_notify_tables,get_notify_settings,update_notify_settings
+from backend.api.config import PACKS,REFERRAL_REWARD_PREMIUM,MAX_REFERRALS,STREAK_REWARD_DAYS,STREAK_REWARD_PREMIUM
 from backend.api.config import VIDEO_INPUT_MODELS,VIDEO_INPUT_MODEL,VIDEO_INPUT_FREE_MODEL,MAX_VIDEO_INPUT_SIZE,MAX_VIDEO_INPUT_SECONDS,VIDEO_INPUT_CREDITS_PER_MINUTE
 from backend.api.video_input import VIDEO_INPUT_TYPES,mp4_duration,mp4_pixels,normalize_clip,FFMPEG
 from backend.api.config import FACE_SWAP_ENABLED,FACE_SWAP_OUTPUT,FACE_SWAP_MODEL,FACE_SWAP_USD_PER_SECOND,FACE_SWAP_RESOLUTION,FACE_SWAP_EXTRA,FACE_SWAP_PROMPT,MAX_FACE_SWAP_SECONDS,MIN_FACE_SWAP_SECONDS,MIN_FACE_SWAP_PIXELS,MAX_FACE_SWAP_SIZE,face_swap_cost
@@ -127,7 +130,7 @@ app = FastAPI()
 @app.on_event("startup")
 async def run_migrations():
     # Adds columns that create_all can't add to existing tables. Safe to run every start (IF NOT EXISTS).
-    for migrate in (migrate_main_table, migrate_voices_table, migrate_streak_table, migrate_videos_table, migrate_links_table, migrate_music_table, migrate_images_table, migrate_payments_tables):
+    for migrate in (migrate_main_table, migrate_voices_table, migrate_streak_table, migrate_videos_table, migrate_links_table, migrate_music_table, migrate_images_table, migrate_payments_tables, migrate_notify_tables):
         try:
             await migrate()
         except Exception:
@@ -166,11 +169,26 @@ async def main(request:Request):
 
 
 
+async def reward_referral(user_id:str, code:Optional[str]):
+    """A new account opened from a friend's invite link: both get REFERRAL_REWARD_PREMIUM Pro requests."""
+    if not code:
+        return
+    try:
+        referrer_id = await set_referrer(user_id, code)
+        if referrer_id:
+            await add_bonus(user_id, premium = REFERRAL_REWARD_PREMIUM)
+            await add_bonus(referrer_id, premium = REFERRAL_REWARD_PREMIUM)
+            logger.info("REFERRAL: %s invited %s", referrer_id, user_id)
+    except Exception:
+        logger.exception("REFERRAL ERROR")
+
+
 class AuthGoogle(BaseModel):
     device_id:Optional[str] = None
     device_name:Optional[str] = None
     id_token:str
     method:Literal["site","app"]
+    ref:Optional[str] = None
 
 @app.post("/auth/google")
 @limiter.limit("20/minute")
@@ -226,6 +244,7 @@ async def auth_google_handler(request:Request,req:AuthGoogle):
         await create_user_streak(
             user_id = user_id_main
         )
+        await reward_referral(user_id_main, req.ref)
 
 
     user_data = {
@@ -264,6 +283,7 @@ class AuthApple(BaseModel):
     device_name:Optional[str] = None
     device_id:Optional[str] = None
     identity_token:str
+    ref:Optional[str] = None
 
 @app.post("/auth/apple")
 @limiter.limit("20/minute")
@@ -323,6 +343,7 @@ async def auth_apple_handler(request:Request,req:AuthApple):
         await create_user_streak(
             user_id = user_id_main
         )
+        await reward_referral(user_id_main, req.ref)
 
 
     user_data = {
@@ -497,6 +518,7 @@ class Verify_Code(BaseModel):
     device_id:Optional[str] = None
     email:EmailStr
     code:int
+    ref:Optional[str] = None
 
 @app.post("/check/code")
 @limiter.limit("20/minute")
@@ -540,6 +562,7 @@ async def check_code_router(request:Request,req:Verify_Code):
             await create_user_streak(
                 user_id = user_id_main
             )
+            await reward_referral(user_id_main, req.ref)
 
 
 
@@ -1497,7 +1520,8 @@ async def video_faceswap_handler(
         if not consent:
             raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Confirm the face swap rules")
         user_data = await get_user_state(user_id)
-        if not has_paid_plan(user_data):
+        # Paying customers only (a plan or a bought pack), not the free trial video.
+        if not has_paid_plan(user_data) and not user_data.get("packs_bought"):
             raise HTTPException(status_code = status.HTTP_403_FORBIDDEN, detail = "Upgrade required")
 
         video_bytes = await video.read(MAX_FACE_SWAP_SIZE + 1)
@@ -3316,8 +3340,12 @@ async def change_model_handler(request:Request,req:ChooseModel,user_data:dict = 
         total_models = models + expensive_models + image_generation_models + video_generation_models + music_generation_models + list(tts_models)
         if req.model_name not in total_models:
             raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST,detail = "Invalid model name")
-        if not free_model_allowed(req.model_name) and not has_paid_plan(await get_user_state(user_id)):
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST,detail = "Upgrade required")
+        if not free_model_allowed(req.model_name):
+            state = await get_user_state(user_id)
+            # Video models are open to anyone with video credits (the free trial video or a bought pack).
+            video_ok = req.model_name in video_generation_models and (state.get("video_credits") or 0) > 0
+            if not has_paid_plan(state) and not video_ok:
+                raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST,detail = "Upgrade required")
 
         device_id = user_data["device_id"]
         await update_last_online(device_id)
@@ -5222,6 +5250,9 @@ async def apply_yookassa_payment(payment:dict):
     payment_id = payment["id"]
     metadata = payment.get("metadata") or {}
     user_id, plan, kind = metadata.get("user_id"), metadata.get("plan"), metadata.get("kind", "initial")
+    if kind == "pack":
+        await apply_pack_payment(payment)
+        return
     if not user_id or plan not in PLAN_PRICES_RUB:
         logger.warning("YOOKASSA: payment %s has no user/plan metadata", payment_id)
         return
@@ -5255,6 +5286,26 @@ async def apply_yookassa_payment(payment:dict):
             # A revoked card can't be charged again; otherwise give up after a few daily attempts.
             if retries >= RENEWAL_RETRIES or reason == "permission_revoked":
                 await end_yookassa_subscription(user_id, sub)
+
+
+async def apply_pack_payment(payment:dict):
+    """A one-off pack: adds its Pro requests / video credits once the payment succeeds."""
+    payment_id = payment["id"]
+    metadata = payment.get("metadata") or {}
+    user_id, pack_id = metadata.get("user_id"), metadata.get("pack")
+    pack = PACKS.get(pack_id)
+    if not user_id or not pack:
+        logger.warning("YOOKASSA: pack payment %s has no user/pack metadata", payment_id)
+        return
+    if not await get_yk_payment(payment_id):
+        await save_payment(payment_id, user_id, pack_id, payment.get("amount", {}).get("value", ""), "pack")
+    if payment.get("status") == "succeeded" and payment.get("paid"):
+        if not await claim_payment(payment_id, "succeeded"):
+            return   # already applied
+        if not await add_bonus(user_id, premium = pack["premium"], video = pack["video"], bought = True):
+            logger.error("YOOKASSA: pack %s not credited to %s after payment %s", pack_id, user_id, payment_id)
+    elif payment.get("status") == "canceled":
+        await set_payment_status(payment_id, "canceled")
 
 
 async def renewal_tick():
@@ -5330,6 +5381,98 @@ async def yookassa_checkout_handler(request:Request, req:YooKassaCheckout, user_
     except Exception:
         logger.exception("YOOKASSA CHECKOUT ERROR")
         raise HTTPException(status_code = status.HTTP_502_BAD_GATEWAY, detail = "Payment service is unavailable")
+
+
+class YooKassaPack(BaseModel):
+    pack:str
+
+
+@app.post("/yookassa/pack")
+@limiter.limit("10/minute")
+async def yookassa_pack_handler(request:Request, req:YooKassaPack, user_data:dict = Depends(get_current_user)):
+    """One-off pack: works on any plan, the requests are added on top and kept until spent."""
+    try:
+        user_id = user_data["user_id"]
+        await check_ban(user_id)
+        pack = PACKS.get(req.pack)
+        if not pack:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unknown pack")
+        email = await get_user_email_by_user_id(user_id)
+        if not email:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Account not found")
+        value = f"{pack['rub']:.2f}"
+        payment = await yookassa_client.create_one_off_payment(
+            value, pack["title"], f"{SITE_URL}/?checkout=pack", email,
+            {"user_id": user_id, "pack": req.pack, "kind": "pack"},
+        )
+        await save_payment(payment["id"], user_id, req.pack, value, "pack")
+        return {"payment_url": payment["confirmation"]["confirmation_url"]}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("YOOKASSA PACK ERROR")
+        raise HTTPException(status_code = status.HTTP_502_BAD_GATEWAY, detail = "Payment service is unavailable")
+
+
+@app.get("/packs")
+async def packs_handler():
+    return {"packs": [{"id": k, "rub": v["rub"], "premium": v["premium"], "video": v["video"]} for k, v in PACKS.items()]}
+
+
+@app.get("/referral")
+@limiter.limit("30/minute")
+async def referral_handler(request:Request, user_data:dict = Depends(get_current_user)):
+    """The user's invite code and how many friends joined with it."""
+    user_id = user_data["user_id"]
+    return {
+        "code": referral_code(user_id),
+        "invited": await count_referrals(user_id),
+        "max": MAX_REFERRALS,
+        "reward": REFERRAL_REWARD_PREMIUM,
+        "streak_reward_days": STREAK_REWARD_DAYS,
+        "streak_reward": STREAK_REWARD_PREMIUM,
+    }
+
+
+# --- REMINDER EMAILS ---
+
+@app.on_event("startup")
+async def start_reminders():
+    global _reminder_task
+    _reminder_task = asyncio.create_task(notify.reminder_loop())
+
+_reminder_task = None
+
+
+@app.get("/notify/settings")
+@limiter.limit("30/minute")
+async def notify_settings_handler(request:Request, user_data:dict = Depends(get_current_user)):
+    settings = await get_notify_settings(user_data["user_id"])
+    return {"emails": not settings.get("emails_off")}
+
+
+class EmailSetting(BaseModel):
+    on:bool
+
+
+@app.post("/notify/emails")
+@limiter.limit("20/minute")
+async def notify_emails_handler(request:Request, req:EmailSetting, user_data:dict = Depends(get_current_user)):
+    await update_notify_settings(user_data["user_id"], emails_off = not req.on)
+    return {"message": "Ok"}
+
+
+@app.get("/notify/unsubscribe", response_class = HTMLResponse)
+@limiter.limit("20/minute")
+async def notify_unsubscribe_handler(request:Request, u:str, t:str):
+    """The link at the bottom of reminder emails (works without signing in)."""
+    if not hmac.compare_digest(t, notify.unsubscribe_token(u)):
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Invalid link")
+    await update_notify_settings(u, emails_off = True)
+    return ('<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<div style="font-family:sans-serif;max-width:480px;margin:80px auto;padding:0 20px;text-align:center">'
+            '<h2>Вы отписались от писем Veora</h2><p>Письма с напоминаниями больше не придут. '
+            'Включить их снова можно в настройках профиля.</p></div>')
 
 
 @app.post("/yookassa/webhook")

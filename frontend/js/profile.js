@@ -1,7 +1,8 @@
 import { api, deviceId } from "./api.js";
 import { h, icon, modal, toast, errorText, confirmModal } from "./dom.js";
 import { planName } from "./chat.js";
-import { openPlans, openPortal } from "./billing.js";
+import { openPlans, openPortal, openOffer } from "./billing.js";
+import { canInstall, install } from "./pwa.js";
 import { BASE_THEMES, CUSTOM_THEMES, BUBBLES, hasPerks, loadPrefs, savePrefs, applyAppearance } from "./appearance.js";
 import { languageSwitch } from "./i18n.js";
 import { streakCard } from "./streak.js";
@@ -61,20 +62,29 @@ export function openProfile(state, { logout, onChange }) {
     );
 
     // Plan + usage
+    const subscribed = ["Starter", "Basic", "Plus", "Premium", "Max", "Elite"].some((k) => p[k]);
     body.append(h("div", { class: "stats" },
       stat("Plan", planName(p).replace(" plan", "")),
       creditsMeter(p, "card"),
-      stat("Pro requests / month", p["Nano Requests"] ?? 0),
-      stat("Videos / month", p["Video Credits"] ?? 0)));
+      stat(subscribed ? "Pro requests / month" : "Pro requests", p["Nano Requests"] ?? 0),
+      stat(subscribed ? "Videos / month" : "Videos", p["Video Credits"] ?? 0)));
+    const bonus = (p["Bonus Requests"] ?? 0) + (p["Bonus Video"] ?? 0);
+    if (bonus > 0) {
+      body.append(h("p", { class: "muted small bonus-note" }, icon("gift"),
+        h("span", {}, `Of these, ${[p["Bonus Requests"] && `${p["Bonus Requests"]} Pro`, p["Bonus Video"] && `${p["Bonus Video"]} video`].filter(Boolean).join(" and ")} are bought or earned — they never expire.`)));
+    }
     body.append(streakCard(state, { onChange }));
-    const subscribed = ["Starter", "Basic", "Plus", "Premium", "Max", "Elite"].some((k) => p[k]);
     const manageBtn = h("button", { class: "pill-btn ghost", type: "button", onclick: () => openPortal(manageBtn) }, "Manage subscription");
     body.append(h("div", { class: "billing-row" },
       h("span", { class: "muted small" }, subscribed && p["Date End"]
         ? `Renews or ends on ${formatDate(p["Date End"])}.`
         : "Unlock more requests, voice cloning and custom themes."),
-      subscribed ? manageBtn : h("button", { class: "pill-btn glow", type: "button", onclick: () => openPlans(p) },
-        h("span", { class: "pill-spark", "aria-hidden": "true" }, icon("spark")), "Upgrade plan")));
+      h("div", { class: "row" },
+        h("button", { class: "pill-btn ghost", type: "button", onclick: () => openOffer(p, "pro") }, "Buy a pack"),
+        subscribed ? manageBtn : h("button", { class: "pill-btn glow", type: "button", onclick: () => openPlans(p) },
+          h("span", { class: "pill-spark", "aria-hidden": "true" }, icon("spark")), "Upgrade plan"))));
+
+    body.append(inviteSection(), notifySection());
 
     body.append(appearanceSection(state));
 
@@ -87,6 +97,57 @@ export function openProfile(state, { logout, onChange }) {
       h("button", { class: "btn danger", type: "button", onclick: () => { close(); logout(); } }, "Sign out")));
     return body;
   }, { wide: true });
+}
+
+// Invite a friend: both get Pro requests when the friend signs up with the link.
+function inviteSection() {
+  const wrap = h("section", { class: "invite" }, h("p", { class: "muted small" }, "Loading…"));
+  api.referral().then((r) => {
+    const link = `${location.origin}/?ref=${r.code}`;
+    const copy = async () => {
+      try { await navigator.clipboard.writeText(link); toast("Link copied", "ok"); } catch { toast(link, "info"); }
+    };
+    const share = () => navigator.share({ title: "Veora", text: "ChatGPT, Claude, картинки и видео в одном месте — заходи по моей ссылке и получи бонус:", url: link }).catch(() => {});
+    wrap.replaceChildren(
+      h("div", { class: "invite-head" },
+        h("span", { class: "invite-icon" }, icon("gift")),
+        h("div", {},
+          h("h3", {}, "Invite friends"),
+          h("p", { class: "muted small" }, `You and your friend each get ${r.reward} Pro requests when they sign up with your link.`))),
+      h("div", { class: "invite-link" },
+        h("input", { class: "input", value: link, readonly: true, "aria-label": "Invite link", onclick: (e) => e.target.select() }),
+        h("button", { class: "btn", type: "button", onclick: copy }, icon("copy"), "Copy"),
+        navigator.share && h("button", { class: "btn primary", type: "button", onclick: share }, icon("share"), "Share")),
+      h("p", { class: "muted small" }, `Friends joined: ${r.invited} of ${r.max}`));
+  }).catch(() => wrap.remove());
+  return wrap;
+}
+
+// Reminder emails on/off, and Veora on the home screen.
+function notifySection() {
+  const wrap = h("section", { class: "notify-settings" }, h("h3", {}, "Notifications"));
+  const rows = h("div", { class: "sub-rows" });
+  wrap.append(rows);
+
+  function row(iconName, title, text, control) {
+    return h("div", { class: "sub-row" },
+      h("span", { class: "sub-row-icon" }, icon(iconName)),
+      h("div", { class: "sub-row-text" }, h("strong", {}, title), h("small", {}, text)),
+      control);
+  }
+
+  api.notifySettings().then((s) => {
+    rows.replaceChildren(...[
+      canInstall() && row("phone", "Veora on your home screen", "Opens like an app, one tap away",
+        h("button", { class: "btn small", type: "button", onclick: () => install() }, "Add")),
+      row("mail", "Reminder emails", "Free requests and news, now and then",
+        h("input", { type: "checkbox", class: "vs-switch", checked: s.emails, "aria-label": "Reminder emails",
+          onchange: async (e) => {
+            try { await api.setEmails(e.target.checked); } catch (err) { toast(errorText(err)); e.target.checked = !e.target.checked; }
+          } })),
+    ].filter(Boolean));
+  }).catch(() => wrap.remove());
+  return wrap;
 }
 
 const LOCKED_MESSAGE = "Custom themes and message colors come with Basic and above.";

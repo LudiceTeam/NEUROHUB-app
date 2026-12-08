@@ -220,6 +220,7 @@ async def health_stats(callback:CallbackQuery):
     try:
         activity = await health.activity(days)
         jobs = await health.jobs(days)
+        ret = await health.retention()
     except Exception as e:
         return await show(callback, f"⚠️ Не удалось прочитать базу: {escape(str(e))[:300]}", back_menu())
 
@@ -237,6 +238,18 @@ async def health_stats(callback:CallbackQuery):
     else:
         lines.append("Сообщений за период нет.")
 
+    def pct(part, whole):
+        return f"{part / whole * 100:.0f}%" if whole else "—"
+
+    lines.append("\n<b>Возвращаются ли люди</b> (за всё время):")
+    lines.append(f"  Аккаунтов: <b>{ret['users']}</b> · что-то сделали: <b>{ret['active']}</b> ({pct(ret['active'], ret['users'])})")
+    lines.append(f"  Заходили больше одного дня: <b>{ret['returned']}</b> ({pct(ret['returned'], ret['active'])})")
+    lines.append(f"  Вернулись на следующий день: <b>{pct(*ret['d1'])}</b> ({ret['d1'][0]} из {ret['d1'][1]})")
+    lines.append(f"  Активны через неделю: <b>{pct(*ret['d7'])}</b> ({ret['d7'][0]} из {ret['d7'][1]})")
+    lines.append(f"  Ушли после ошибки генерации: <b>{ret['failed_out']}</b>")
+    lines.append(f"  Платят (тариф или пакет): <b>{ret['paying']}</b> ({pct(ret['paying'], ret['users'])})")
+    few_return = ret["active"] and ret["returned"] / ret["active"] < 0.2
+
     lines.append("\n<b>Генерации</b>:")
     warnings = []
     for kind, (statuses, errors) in jobs.items():
@@ -252,6 +265,8 @@ async def health_stats(callback:CallbackQuery):
             lines.append(f"    — {short(error, 90)}: {count}")
         if rate >= 15:
             warnings.append(f"{kind}: падает {rate:.0f}% генераций")
+    if few_return:
+        warnings.append("меньше 20% людей заходят второй раз")
 
     lines.append("\n" + ("⚠️ <b>Обратить внимание:</b>\n" + "\n".join(f"  • {w}" for w in warnings) if warnings else "✅ Явных проблем не видно"))
 

@@ -2,6 +2,12 @@
 // Limits mirror SUBSCRIPTIONS in backend/api/config.py.
 export const FREE_PLAN = { requests: 25 };
 
+// One-off packs (mirror PACKS in backend/api/config.py): added on top of the balance, never expire.
+export const PACKS = [
+  { id: "pro5", rub: 99, premium: 5, video: 0 },
+  { id: "video1", rub: 149, premium: 0, video: 1 },
+];
+
 export const PLANS = [
   { id: "starter", name: "Starter", rub: 499, requests: 40, premium: 8, videos: 0, voices: 0, photos: 3, note: "Unlock every model" },
   { id: "basic", name: "Basic", rub: 890, requests: 80, premium: 18, videos: 0, voices: 1, photos: 5, note: "For everyday chats" },

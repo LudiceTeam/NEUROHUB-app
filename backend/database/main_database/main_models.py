@@ -25,5 +25,12 @@ main_table = Table(
     Column("requests",Integer),
     Column("nano_req",Integer),
     Column("video_credits",Integer),         # monthly video generations
-    Column("last_premium_refil",String)      # date premium requests + video credits were last refilled
+    Column("last_premium_refil",String),     # date premium requests + video credits were last refilled
+    # Part of nano_req / video_credits that was bought or earned (packs, invites, streak, trial):
+    # it survives the refills, which only reset the plan's own amount.
+    Column("bonus_premium",Integer),
+    Column("bonus_video",Integer),
+    Column("packs_bought",Integer),          # one-off packs paid for (counts as a paying customer)
+    Column("trial_video",Boolean),           # the free trial video was given
+    Column("referred_by",String),            # user_id of the friend who invited this account
 )

@@ -12,7 +12,7 @@ import atexit
 from sqlalchemy import func
 import logging
 import uuid
-from backend.api.config import database_url,async_engine,SUBSCRIPTIONS,FREE_PLAN
+from backend.api.config import database_url,async_engine,SUBSCRIPTIONS,FREE_PLAN,FREE_PRO_REFILL_DAYS,FREE_TRIAL_VIDEO,MAX_REFERRALS
 #backend.database.
 
 
@@ -36,6 +36,11 @@ async def migrate_table():
     async with async_engine.begin() as conn:
         await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS video_credits INTEGER DEFAULT 0"))
         await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS last_premium_refil VARCHAR DEFAULT ''"))
+        await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS bonus_premium INTEGER DEFAULT 0"))
+        await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS bonus_video INTEGER DEFAULT 0"))
+        await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS packs_bought INTEGER DEFAULT 0"))
+        await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS trial_video BOOLEAN DEFAULT FALSE"))
+        await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS referred_by VARCHAR"))
         
 
 async def get_user_id_by_provider(provider_id:str,provider:str) -> str:
@@ -131,7 +136,11 @@ async def get_user_state(user_id: str) -> dict:
                 main_table.c.requests,
                 main_table.c.nano_req,
                 main_table.c.video_credits,
-                main_table.c.last_premium_refil
+                main_table.c.last_premium_refil,
+                main_table.c.bonus_premium,
+                main_table.c.bonus_video,
+                main_table.c.packs_bought,
+                main_table.c.trial_video,
             ).where(main_table.c.user_id == user_id)
 
             res = await conn.execute(stmt)
@@ -266,9 +275,8 @@ async def subscribe(user_id:str,sub_type:str) -> bool:
                 values = {
                     "date": str(date),
                     "last_refil_date" : str(datetime.now().date()),
-                    "nano_req" : sub_data["nano_req"],
+                    **with_bonus(sub_data["nano_req"], sub_data.get("video", 0)),
                     "requests" : sub_data["requests"],
-                    "video_credits" : sub_data.get("video", 0),
                     "last_premium_refil" : str(datetime.now().date()),
                     sub_data["column"] : True
                 }
@@ -319,9 +327,8 @@ async def unsubscribe(user_id:str,sub_type:str,force:bool = False) -> bool:
                 values = {
                     "date": "",
                     "last_refil_date" : str(datetime.now().date()),
-                    "nano_req" : FREE_PLAN["nano_req"],
+                    **with_bonus(FREE_PLAN["nano_req"], FREE_PLAN["video"]),
                     "requests" : FREE_PLAN["requests"],
-                    "video_credits" : FREE_PLAN["video"],
                     "last_premium_refil" : str(datetime.now().date()),
                     sub_data["column"] : False
                 }
@@ -358,9 +365,21 @@ async def renew_sub(user_id:str):
 # ---- REQUESTS ----
 
 
+def with_bonus(premium:int, video:int) -> dict:
+    """UPDATE values that reset the balance to a plan's amount and keep what's left of the bonus.
+    Bonus is spent last, so whatever is left of it is at most the current balance."""
+    bonus_premium = func.least(func.coalesce(main_table.c.bonus_premium, 0), func.greatest(main_table.c.nano_req, 0))
+    bonus_video = func.least(func.coalesce(main_table.c.bonus_video, 0), func.greatest(main_table.c.video_credits, 0))
+    return {
+        "bonus_premium": bonus_premium, "nano_req": premium + bonus_premium,
+        "bonus_video": bonus_video, "video_credits": video + bonus_video,
+    }
+
+
 async def refil_all_requests(user_id:str) -> bool:
     """Every day: regular requests back to the plan's daily amount.
-    Every 30 days: premium requests and video credits back to the plan's monthly amount."""
+    Every 30 days (every FREE_PRO_REFILL_DAYS on the free plan): premium requests and video credits
+    back to the plan's amount, plus the bonus that's left. A free account also gets its trial video once."""
     user = await get_user_state(user_id)
 
     if not user:
@@ -371,6 +390,7 @@ async def refil_all_requests(user_id:str) -> bool:
         if user.get(sub_data["column"]):
             plan = sub_data
             break
+    free = plan is FREE_PLAN
 
     today = datetime.now().date()
     values = {}
@@ -381,26 +401,108 @@ async def refil_all_requests(user_id:str) -> bool:
 
     last_premium = user.get("last_premium_refil") or ""
     try:
-        premium_due = not last_premium or (today - datetime.strptime(last_premium, "%Y-%m-%d").date()).days >= 30
+        period = FREE_PRO_REFILL_DAYS if free else 30
+        premium_due = not last_premium or (today - datetime.strptime(last_premium, "%Y-%m-%d").date()).days >= period
     except ValueError:
         premium_due = True
     if premium_due:
-        values["nano_req"] = plan["nano_req"]
-        values["video_credits"] = plan.get("video", 0)
+        values.update(with_bonus(plan["nano_req"], plan.get("video", 0)))
         values["last_premium_refil"] = str(today)
 
-    if not values:
+    if not values and (not free or user.get("trial_video")):
         return False
 
     async with AsyncSession(async_engine) as conn:
         async with conn.begin():
             try:
-                stmt = main_table.update().where(main_table.c.user_id == user_id).values(**values)
-                result = await conn.execute(stmt)
-                return result.rowcount > 0
+                result = 0
+                if values:
+                    stmt = main_table.update().where(main_table.c.user_id == user_id).values(**values)
+                    result = (await conn.execute(stmt)).rowcount
+                if free and not user.get("trial_video") and FREE_TRIAL_VIDEO:
+                    # Runs after the refill above so the trial isn't cut off by it.
+                    await conn.execute(main_table.update().where(
+                        main_table.c.user_id == user_id,
+                        main_table.c.trial_video.is_not(True),
+                    ).values(trial_video = True, **bonus_values(0, FREE_TRIAL_VIDEO)))
+                return result > 0
             except Exception:
                 logger.exception("MAIN SQL Error")
                 return False
+
+
+def bonus_values(premium:int, video:int) -> dict:
+    """UPDATE values that add bought or earned requests on top of the balance."""
+    values = {}
+    if premium:
+        values.update(
+            bonus_premium = func.least(func.coalesce(main_table.c.bonus_premium, 0), func.greatest(main_table.c.nano_req, 0)) + premium,
+            nano_req = func.greatest(main_table.c.nano_req, 0) + premium,
+        )
+    if video:
+        values.update(
+            bonus_video = func.least(func.coalesce(main_table.c.bonus_video, 0), func.greatest(main_table.c.video_credits, 0)) + video,
+            video_credits = func.greatest(main_table.c.video_credits, 0) + video,
+        )
+    return values
+
+
+async def add_bonus(user_id:str, premium:int = 0, video:int = 0, bought:bool = False) -> bool:
+    """Adds Pro requests / video credits that are kept until spent (packs, invites, streak rewards)."""
+    values = bonus_values(premium, video)
+    if bought:
+        values["packs_bought"] = func.coalesce(main_table.c.packs_bought, 0) + 1
+    if not values:
+        return False
+    async with AsyncSession(async_engine) as conn:
+        async with conn.begin():
+            try:
+                res = await conn.execute(main_table.update().where(main_table.c.user_id == user_id).values(**values))
+                return res.rowcount > 0
+            except Exception:
+                logger.exception("MAIN SQL Error")
+                return False
+
+
+def referral_code(user_id:str) -> str:
+    """The code in a user's invite link: the start of their id (enough to find them, reveals nothing)."""
+    return user_id.replace("-", "")[:10]
+
+
+async def set_referrer(user_id:str, code:str) -> str | None:
+    """Links a new account to the friend whose invite code it signed up with and returns the friend's
+    user_id; None if it can't count (bad or own code, already invited, friend reached MAX_REFERRALS)."""
+    code = (code or "").lower()
+    if len(code) != 10 or not all(c in "0123456789abcdef" for c in code):
+        return None
+    # The id is a uuid with dashes: the first 8 characters, a dash, then 2 more.
+    prefix = f"{code[:8]}-{code[8:]}"
+    async with AsyncSession(async_engine) as conn:
+        async with conn.begin():
+            try:
+                found = (await conn.execute(select(main_table.c.user_id).where(main_table.c.user_id.like(f"{prefix}%")).limit(2))).scalars().all()
+                if len(found) != 1 or found[0] == user_id:
+                    return None
+                referrer_id = found[0]
+                invited = (await conn.execute(select(func.count()).where(main_table.c.referred_by == referrer_id))).scalar()
+                if invited >= MAX_REFERRALS:
+                    return None
+                res = await conn.execute(main_table.update().where(
+                    main_table.c.user_id == user_id, main_table.c.referred_by.is_(None)
+                ).values(referred_by = referrer_id))
+                return referrer_id if res.rowcount > 0 else None
+            except Exception:
+                logger.exception("MAIN SQL Error")
+                return None
+
+
+async def count_referrals(user_id:str) -> int:
+    async with AsyncSession(async_engine) as conn:
+        try:
+            return (await conn.execute(select(func.count()).where(main_table.c.referred_by == user_id))).scalar() or 0
+        except Exception:
+            logger.exception("MAIN SQL Error")
+            return 0
 
 
 async def minus_requests(user_id:str, amount:int):
@@ -549,7 +651,10 @@ async def profile(user_id:str) -> dict:
                           main_table.c.requests,
                           main_table.c.nano_req,
                           main_table.c.email,
-                          main_table.c.video_credits).where(main_table.c.user_id == user_id)
+                          main_table.c.video_credits,
+                          main_table.c.bonus_premium,
+                          main_table.c.bonus_video,
+                          main_table.c.packs_bought).where(main_table.c.user_id == user_id)
 
             res = await conn.execute(stmt)
 
@@ -558,7 +663,7 @@ async def profile(user_id:str) -> dict:
             if data is None:
                 return {}
 
-            avatar,name,premium_sub,basic_sub,starter_sub,plus_sub,max_sub,elite_sub,date,requests,nano_req,email,video_credits = data
+            avatar,name,premium_sub,basic_sub,starter_sub,plus_sub,max_sub,elite_sub,date,requests,nano_req,email,video_credits,bonus_premium,bonus_video,packs_bought = data
 
 
             return {
@@ -574,8 +679,11 @@ async def profile(user_id:str) -> dict:
                 "Date End": date,
                 "Requests":requests,
                 "Nano Requests":nano_req,
-                "Video Credits":video_credits or 0
-
+                "Video Credits":video_credits or 0,
+                # What's left of the bought/earned part (kept through refills).
+                "Bonus Requests":min(bonus_premium or 0, max(nano_req or 0, 0)),
+                "Bonus Video":min(bonus_video or 0, max(video_credits or 0, 0)),
+                "Packs Bought":packs_bought or 0,
             }
 
         except Exception:

@@ -153,14 +153,28 @@ async function streamPost(path, body, onDelta, retried = false) {
   return { streamed: true, model: result.model };
 }
 
+// Invite links (?ref=<code>): the code is kept until sign-up, where the backend rewards both friends.
+const REF_KEY = "veora_ref";
+export function rememberRef() {
+  const ref = new URLSearchParams(location.search).get("ref");
+  if (!ref) return;
+  try { localStorage.setItem(REF_KEY, ref.slice(0, 32)); } catch { /* private mode */ }
+  const url = new URL(location.href);
+  url.searchParams.delete("ref");
+  history.replaceState(null, "", url.pathname + url.search + url.hash);
+}
+function savedRef() {
+  try { return localStorage.getItem(REF_KEY) || undefined; } catch { return undefined; }
+}
+
 export const api = {
   // auth
   sendCode: (email) => post("/send/code", { email }, { auth: false }),
   checkCode: (email, code) => post("/check/code", {
-    email, code: Number(code), device_id: deviceId(), device_name: deviceName(),
+    email, code: Number(code), device_id: deviceId(), device_name: deviceName(), ref: savedRef(),
   }, { auth: false }),
   googleAuth: (idToken) => post("/auth/google", {
-    id_token: idToken, method: "site", device_id: deviceId(), device_name: deviceName(),
+    id_token: idToken, method: "site", device_id: deviceId(), device_name: deviceName(), ref: savedRef(),
   }, { auth: false }),
 
   // profile
@@ -205,6 +219,15 @@ export const api = {
   yookassaCancel: () => post("/yookassa/cancel", {}),
   yookassaResume: () => post("/yookassa/resume", {}),
   yookassaUnlink: () => post("/yookassa/unlink", {}),
+  // One-off packs: { packs: [{ id, rub, premium, video }] }; buying one returns { payment_url }.
+  packs: () => request("/packs", { auth: false }),
+  buyPack: (pack) => post("/yookassa/pack", { pack }),
+  // { code, invited, max, reward, streak_reward_days, streak_reward }
+  referral: () => request("/referral"),
+
+  // reminder emails: settings -> { emails }
+  notifySettings: () => request("/notify/settings"),
+  setEmails: (on) => post("/notify/emails", { on }),
   imageList: () => request("/images/list"),
   generateImages: (form) => request("/images/generate", { method: "POST", form }),
   deleteImages: (image_id) => post("/images/delete", { image_id }),

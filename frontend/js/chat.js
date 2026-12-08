@@ -3,7 +3,7 @@ import { createModelPicker, modelLabel, VOICE_MODELS, IMAGE_MODELS, VIDEO_MODELS
 import { FREE_MODELS, PREMIUM_MODELS, WEB_SEARCH_PLANS, webSearchModel } from "./config.js";
 import { h, icon, toast, errorText, markdown, modal, promptModal, confirmModal } from "./dom.js";
 import { openProfile } from "./profile.js";
-import { streakInfo } from "./streak.js";
+import { streakInfo, BONUS_DAYS } from "./streak.js";
 import { setupSidebar } from "./sidebar.js";
 import { createTtsStudio } from "./tts-studio.js";
 import { createVideoStudio } from "./video-studio.js";
@@ -21,7 +21,8 @@ import { LANGUAGES, languageName, preferredLanguage, setPreferredLanguage, trans
 import { lang } from "./i18n.js";
 import { openLightbox } from "./lightbox.js";
 import { audioCard } from "./audio-card.js";
-import { handleBillingReturn, openPlans } from "./billing.js";
+import { handleBillingReturn, openPlans, openOffer } from "./billing.js";
+import { offerInstall } from "./pwa.js";
 import { createVoiceInput } from "./voice-input.js";
 import { gptEditor, gptAvatar } from "./gpts.js";
 
@@ -44,11 +45,29 @@ const WELCOME_TRIES = [
     en: "Upbeat summer pop song about a road trip with friends", ru: "Весёлая летняя поп-песня о поездке с друзьями на машине" },
 ];
 const MODE_MODELS_KEY = "veora_mode_models";   // { chat, photo, video, music, voice }: last model per mode
-const SUGGESTIONS = [
-  ["bulb", "Explain quantum computing like I'm 12"],
-  ["code", "Write a Python script that renames files by date"],
-  ["plane", "Plan a 3-day trip to Tokyo on a budget"],
-  ["mail", "Help me write a friendly follow-up email"],
+// Ready-made tasks on the empty chat screen: most people don't know what to ask, so one tap
+// opens the right mode with a prompt to start from. hint: what to add before sending.
+const SCENARIOS = [
+  { mode: "photo", icon: "gallery", title: "Make an avatar",
+    en: "Turn my photo into a stylish 3D cartoon avatar, bright background, Pixar style",
+    ru: "Сделай из моего фото стильную аватарку в стиле 3D-мультфильма Pixar, яркий фон",
+    hint: "Add your photo with the + button, then tap Generate." },
+  { mode: "video", icon: "film", title: "Bring a photo to life",
+    en: "The person in the photo smiles and waves, light wind in the hair, cinematic",
+    ru: "Человек на фото улыбается и машет рукой, лёгкий ветер в волосах, кинематографично",
+    hint: "Add a photo as the first frame, then tap Generate." },
+  { mode: "music", icon: "music", title: "A birthday song",
+    en: "Cheerful pop song for my friend Alex's birthday, catchy chorus with his name",
+    ru: "Весёлая поп-песня на день рождения моего друга Саши, запоминающийся припев с его именем" },
+  { mode: "chat", icon: "bulb", title: "Help with homework",
+    en: "Explain step by step and solve: ",
+    ru: "Объясни по шагам простыми словами и реши: " },
+  { mode: "chat", icon: "edit", title: "Write a CV",
+    en: "Help me write a CV. Ask me questions one at a time about my experience, then put it together.",
+    ru: "Помоги составить резюме. Задавай мне вопросы по одному про мой опыт, а потом собери всё в резюме." },
+  { mode: "chat", icon: "mail", title: "A post for social media",
+    en: "Write a short, lively Instagram post about ",
+    ru: "Напиши короткий живой пост для Telegram-канала про " },
 ];
 const EXPANDED_KEY = "veora_open_folders";
 const DRAG_TYPE = "text/veora-chat";
@@ -92,10 +111,13 @@ export function renderApp(root, logout) {
 
   const PAID_PLANS = ["Starter", "Basic", "Plus", "Premium", "Max", "Elite"];
   const isPaid = () => PAID_PLANS.some((k) => state.profile?.[k]);
-  // Free plan: FREE_MODELS, plus everything paid with Pro requests (its monthly Pro request);
+  // Free plan: FREE_MODELS, plus everything paid with Pro requests (its daily Pro request);
   // other models (PLUS daily-credit models, video) open the plans dialog.
   const freeProModel = (id) => PREMIUM_MODELS.has(id) || IMAGE_MODELS.has(id) || VOICE_MODELS.has(id) || MUSIC_MODELS.has(id);
-  const isLockedModel = (id) => Boolean(state.profile) && !isPaid() && id !== "auto" && !FREE_MODELS.has(id) && !freeProModel(id);
+  // Video models open up on the free plan while there are video credits (the trial video or a bought pack).
+  const hasVideoCredits = () => (state.profile?.["Video Credits"] ?? 0) > 0;
+  const isLockedModel = (id) => Boolean(state.profile) && !isPaid() && id !== "auto" && !FREE_MODELS.has(id) && !freeProModel(id)
+    && !(VIDEO_MODELS.has(id) && hasVideoCredits());
   const picker = createModelPicker({
     value: state.model,
     onSelect: onModelChange,
@@ -139,6 +161,7 @@ export function renderApp(root, logout) {
     if (modeOf(state.model) === mode.id) return;
     const id = modeModel(mode);
     if (isLockedModel(id)) {
+      if (mode.id === "video") { openOffer(state.profile, "video"); return; }
       toast("This mode is included with every paid plan.", "info");
       openPlans(state.profile);
       return;
@@ -576,10 +599,10 @@ export function renderApp(root, logout) {
         activeGpt() && h("p", { class: "gpt-welcome-note" }, "Your custom GPT is on. Its instructions apply to every message."),
         h("p", { class: "muted" }, "Ask anything here. To make a picture, a video, a song or a voice-over, switch the mode at the top."),
         h("button", { class: "btn link welcome-tour-link", type: "button", onclick: openWelcome }, "What can Veora do?"),
-        h("div", { class: "suggestions" }, SUGGESTIONS.map(([iconName, text], i) => h("button", {
+        h("div", { class: "suggestions scenarios" }, SCENARIOS.map((item, i) => h("button", {
           class: "suggestion", type: "button", style: `--i:${i}`,
-          onclick: () => { textarea.value = text; autosize(); textarea.focus(); },
-        }, h("span", { class: "suggestion-icon", "aria-hidden": "true" }, icon(iconName)), h("span", {}, text))))));
+          onclick: () => tryExample(item),
+        }, h("span", { class: "suggestion-icon", "aria-hidden": "true" }, icon(item.icon)), h("span", {}, item.title))))));
       return;
     }
     thread.replaceChildren(...state.messages.map(renderMessage));
@@ -761,8 +784,15 @@ export function renderApp(root, logout) {
   }
 
   async function loadStreak() {
+    const before = state.streak;
     try { state.streak = streakInfo(await api.streak()); } catch { /* the badge just stays hidden */ }
     renderProfileBtn();
+    // The backend adds a Pro request every BONUS_DAYS days in a row: say so the moment it happens.
+    const s = state.streak;
+    if (before && s?.doneToday && !before.doneToday && s.streak > 0 && s.streak % BONUS_DAYS === 0) {
+      toast(`${s.streak} days in a row — +1 Pro request!`, "ok");
+      loadProfile();
+    }
   }
 
   // Voice models open the TTS studio; the chat composer also refuses images for them.
@@ -1327,8 +1357,12 @@ export function renderApp(root, logout) {
         : await api.askText(state.chatId, text, null, null, webSearch && canWebSearch(), read);
       if (res?.streamed) reply.model = res.model || (state.model === "auto" ? null : state.model);
       else applyReply(reply, res);
+      setTimeout(offerInstall, 1500);
     } catch (e) {
       reply.error = errorText(e);
+      // Out of Pro requests: the cheapest way on is a pack, right here.
+      if (/No premium requests|Upgrade required/.test(e?.message || "")) openOffer(state.profile, "pro");
+      else if (/No video credits/.test(e?.message || "")) openOffer(state.profile, "video");
     }
     // A streamed answer is already on screen; only the others reveal their blocks.
     reply.arrived = !reply.streaming;
@@ -1340,31 +1374,36 @@ export function renderApp(root, logout) {
   }
 
   // ---------- welcome tour ----------
-  function openWelcome() {
+  // Opens the example's mode with its prompt filled in (chat: in the composer).
+  async function tryExample(item) {
+    const example = lang === "ru" ? item.ru : item.en;
+    if (item.mode === "chat") {
+      await switchMode(MODES[0]);
+      textarea.value = example;
+      autosize();
+      textarea.focus();
+      textarea.setSelectionRange(example.length, example.length);
+      return;
+    }
+    await switchMode(MODES.find((m) => m.id === item.mode));
     const studios = { photo: photoStudio, video: videoStudio, music: musicStudio };
+    if (modeOf(state.model) !== item.mode) return;
+    studios[item.mode].setPrompt(example);
+    if (item.hint) toast(item.hint, "info");
+  }
+
+  function openWelcome() {
     return modal("Welcome to Veora", (close) => h("div", { class: "welcome-tour" },
       h("p", { class: "muted" }, "Here's what you can do. Tap a card to try it right away."),
       h("div", { class: "welcome-cards" }, WELCOME_TRIES.map((tryIt) => h("button", {
         class: "welcome-card", type: "button",
-        onclick: async () => {
-          close();
-          const example = lang === "ru" ? tryIt.ru : tryIt.en;
-          if (tryIt.mode === "chat") {
-            await switchMode(MODES[0]);
-            textarea.value = example;
-            autosize();
-            textarea.focus();
-            return;
-          }
-          await switchMode(MODES.find((m) => m.id === tryIt.mode));
-          if (modeOf(state.model) === tryIt.mode) studios[tryIt.mode].setPrompt(example);
-        },
+        onclick: () => { close(); tryExample(tryIt); },
       }, h("span", { class: "welcome-card-icon" }, icon(tryIt.icon)),
         h("strong", {}, tryIt.title),
         h("small", {}, tryIt.text)))),
       h("p", { class: "welcome-free" }, isPaid()
         ? "Your plan unlocks every model and studio. Switch modes at the top any time."
-        : "Free plan: 25 credits a day for chat and 1 Pro request a month — enough for your first image or song."),
+        : "Free plan: 25 credits a day for chat, a free Pro request every day for an image or a song, and one free video."),
       h("div", { class: "row end" }, h("button", { class: "btn primary", type: "button", onclick: () => close() }, "Start"))), { wide: true });
   }
 
@@ -1453,6 +1492,7 @@ export function renderApp(root, logout) {
   handleBillingReturn({
     reloadProfile: loadProfile,
     hasPlan: () => ["Starter", "Basic", "Plus", "Premium", "Max", "Elite"].some((k) => state.profile?.[k]),
+    packsBought: () => state.profile?.["Packs Bought"] ?? 0,
   });
 }
 

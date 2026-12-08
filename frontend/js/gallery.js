@@ -7,6 +7,25 @@ import { modelLabel } from "./model-picker.js";
 const PAGE = 200;   // backend caps /galery at 200 per request
 const FILTERS = [["all", "All"], ["image", "Images"], ["video", "Videos"], ["audio", "Audio"]];
 
+// Sends the file itself (not a link that expires) to TikTok, Telegram, WhatsApp… through the phone's
+// share sheet. Without file sharing (most desktops) it falls back to downloading.
+const EXT = { image: "png", video: "mp4", audio: "mp3" };
+async function shareFile(x) {
+  try {
+    const blob = await (await fetch(x.url)).blob();
+    const file = new File([blob], `veora-${Date.now()}.${EXT[x.kind] || "bin"}`, { type: blob.type });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], text: "Made with Veora — web.nexi.center" });
+      return;
+    }
+  } catch (e) {
+    if (e?.name === "AbortError") return;   // the user closed the share sheet
+  }
+  const a = h("a", { href: x.url, download: "", target: "_blank", rel: "noopener" });
+  a.click();
+  toast("Downloaded — now post it anywhere.", "info");
+}
+
 const kindOf = (url) => (/\.mp4(\?|$)/i.test(url) ? "video" : /\.(mp3|wav|ogg|m4a|flac)(\?|$)/i.test(url) ? "audio" : "image");
 
 function dayLabel(iso) {
@@ -68,6 +87,8 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
     const actions = h("div", { class: "gal-actions" },
       h("a", { class: "gal-action", href: x.url, target: "_blank", rel: "noopener", download: "", "aria-label": "Download", title: "Download",
         onclick: (e) => e.stopPropagation() }, icon("download")),
+      navigator.share && h("button", { class: "gal-action", type: "button", "aria-label": "Share", title: "Share",
+        onclick: (e) => { e.stopPropagation(); shareFile(x); } }, icon("share")),
       x.chat_id && h("button", { class: "gal-action", type: "button", "aria-label": "Open chat", title: "Open chat",
         onclick: (e) => { e.stopPropagation(); close(); onOpenChat(x.chat_id); } }, icon("external")));
     const caption = h("div", { class: "gal-caption" },
@@ -102,6 +123,7 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
         h("video", { class: "vs-viewer", src: x.url, controls: true, autoplay: true, loop: true, playsinline: true }),
         h("div", { class: "row end" },
           x.chat_id && h("button", { class: "btn ghost", type: "button", onclick: () => { document.querySelector("dialog")?.remove(); close(); onOpenChat(x.chat_id); } }, "Open chat"),
+          navigator.share && h("button", { class: "btn", type: "button", onclick: () => shareFile(x) }, icon("share"), "Share"),
           h("a", { class: "btn", href: x.url, target: "_blank", rel: "noopener", download: "" }, "Download"))), { wide: true });
   }
 

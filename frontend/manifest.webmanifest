@@ -1,0 +1,15 @@
+{
+  "name": "Veora — все нейросети в одном месте",
+  "short_name": "Veora",
+  "description": "ChatGPT, Claude, Gemini, картинки, видео и музыка в одном приложении.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#18191a",
+  "theme_color": "#18191a",
+  "lang": "ru",
+  "icons": [
+    { "src": "icons/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

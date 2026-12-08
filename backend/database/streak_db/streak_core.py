@@ -10,7 +10,8 @@ from typing import List,Optional,Dict
 from sqlalchemy import select,func,text
 from datetime import datetime,timezone,timedelta
 from backend.api.psw_hash import decrypt,encrypt
-from backend.api.config import database_url,async_engine
+from backend.api.config import database_url,async_engine,STREAK_REWARD_DAYS,STREAK_REWARD_PREMIUM
+from backend.database.main_database.main_core import add_bonus
 from sqlalchemy.dialects.postgresql import insert
 
 logger = logging.getLogger(__name__)
@@ -68,12 +69,17 @@ async def plus_one_streak_day(user_id:str) -> bool:
                 ).values(
                     streak = streak_table.c.streak + 1, 
                     last_updated = date,
-                )
-                res = await conn.execute(stmt)
-                return res.rowcount > 0
+                ).returning(streak_table.c.streak)
+                streak = (await conn.execute(stmt)).scalar_one_or_none()
             except Exception:
                 logger.exception("STREAK SQL ERROR")
                 return False
+    if streak is None:
+        return False
+    # Every STREAK_REWARD_DAYS days in a row: a Pro request that doesn't expire.
+    if STREAK_REWARD_DAYS and streak % STREAK_REWARD_DAYS == 0:
+        await add_bonus(user_id, premium = STREAK_REWARD_PREMIUM)
+    return True
 
 async def reset_streak(user_id:str):
     async with AsyncSession(async_engine) as conn:

@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
 import { mark } from "./model-picker.js";
-import { openPlans } from "./billing.js";
+import { openOffer } from "./billing.js";
 import { improveButton } from "./prompt-improve.js";
 import { audioCard } from "./audio-card.js";
 
@@ -53,7 +53,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
 
   const spec = () => st.models.find((m) => m.id === st.model) || st.models[0] || null;
   const paid = () => PAID_PLANS.some((k) => st.profile?.[k]);
-  // The free plan gets one Pro request a month; it's locked only once that's spent.
+  // The free plan gets one Pro request a day (plus bought ones); it's locked only once they're spent.
   const locked = () => Boolean(st.profile) && !paid() && !(st.credits > 0);
   const pending = () => st.items.some((t) => t.status === "pending" || t.status === "processing");
   const save = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ genre: st.genre, mood: st.mood, vocals: st.vocals })); } catch { /* private mode */ } };
@@ -153,9 +153,9 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
   // ---------- generate ----------
   async function generate() {
     if (st.busy) return;
-    if (locked()) { openPlans(st.profile); return; }
+    if (locked()) { openOffer(st.profile, "pro"); return; }
     const cost = spec()?.cost ?? 1;
-    if (st.credits != null && st.credits < cost) { toast("Not enough Pro requests for this track.", "info"); return; }
+    if (st.credits != null && st.credits < cost) { toast("Not enough Pro requests for this track.", "info"); openOffer(st.profile, "pro"); return; }
     const text = prompt.value.trim();
     if (!text) { prompt.focus(); return; }
     // Genre and mood go into the prompt in English, which the model follows best.
@@ -171,6 +171,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
       onChange();
     } catch (e) {
       toast(errorText(e));
+      if (/No premium requests|Upgrade required/.test(e?.message || "")) openOffer(st.profile, "pro");
     }
     st.busy = false;
     renderFooter();

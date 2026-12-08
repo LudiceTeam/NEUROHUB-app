@@ -74,6 +74,20 @@ async def create_first_payment(value:str, description:str, return_url:str, email
         return await _request("POST", "/payments", body)
 
 
+async def create_one_off_payment(value:str, description:str, return_url:str, email:str, metadata:dict) -> dict:
+    """Redirect payment without saving the card (one-off packs)."""
+    body = {
+        "amount": {"value": value, "currency": "RUB"},
+        "capture": True,
+        "confirmation": {"type": "redirect", "return_url": return_url},
+        "description": description[:128],
+        "metadata": metadata,
+    }
+    if (r := receipt(email, description, value)):
+        body["receipt"] = r
+    return await _request("POST", "/payments", body)
+
+
 async def create_recurring_payment(value:str, description:str, payment_method_id:str, email:str, metadata:dict, idempotence_key:str) -> dict:
     """Charges a saved card without the user (auto-renewal)."""
     body = {

@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { h, icon, toast, errorText, confirmModal, modal } from "./dom.js";
 import { mark } from "./model-picker.js";
-import { openPlans } from "./billing.js";
+import { openOffer } from "./billing.js";
 import { improveButton } from "./prompt-improve.js";
 import { VIDEO_ACCEPT, isVideoFile, isAnyVideoFile, videoSeconds } from "./files.js";
 
@@ -109,6 +109,10 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     ? (st.swap.seconds ? faceSwapCost(st.swap.seconds, st.swapSpec.usd_per_second, st.creditUsd) : 0)
     : videoCost(spec(), st.duration, st.resolution, st.creditUsd));
   const paid = () => PAID_PLANS.some((k) => st.profile?.[k]);
+  // Free accounts can make videos with the trial video credit or a bought pack;
+  // face swap needs a paying customer (a plan or any bought pack).
+  const canCreate = () => paid() || (st.credits ?? 0) > 0;
+  const canSwap = () => paid() || (st.profile?.["Packs Bought"] ?? 0) > 0;
   const pending = () => st.items.some((v) => v.status === "pending" || v.status === "processing");
 
   function saveSettings() {
@@ -287,15 +291,16 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     counter.classList.toggle("over", n > st.maxPrompt);
     const c = cost();
     const left = st.credits;
-    const locked = st.profile && !paid();
+    const swap = st.tab === "swap";
+    const locked = st.profile && !(swap ? canSwap() : canCreate());
     const short = left != null && left < c;
 
     costLine.replaceChildren(...[
       h("span", { class: "vs-cost-main" }, ICON.film(), c ? `${c} video credit${c === 1 ? "" : "s"}` : "Add a video to see the price"),
-      left != null && h("small", {}, `${left} left this month`),
+      left != null && h("small", {}, paid() ? `${left} left this month` : `${left} left`),
+      st.profile && !paid() && left > 0 && !swap && h("small", { class: "vs-trial" }, "Free video — pick a 1-credit model"),
     ].filter(Boolean));
 
-    const swap = st.tab === "swap";
     genBtn.replaceChildren(st.busy ? h("span", { class: "spinner" }) : ICON.spark(),
       locked ? "Unlock video" : st.busy ? "Starting…" : swap ? "Put me in the video" : "Generate video");
     genBtn.classList.toggle("upgrade", Boolean(locked || short));
@@ -457,10 +462,10 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
   // ---------- generate ----------
   async function generate() {
     if (st.busy) return;
-    if (st.profile && !paid()) { openPlans(st.profile); return; }
+    if (st.profile && !(st.tab === "swap" ? canSwap() : canCreate())) { openOffer(st.profile, "video"); return; }
     if (st.credits != null && st.credits < cost()) {
-      toast(st.credits > 0 ? "Not enough video credits for these settings. Try a shorter clip or 480p." : "You've used this month's videos.", "info");
-      if (!st.credits) openPlans(st.profile);
+      toast(st.credits > 0 ? "Not enough video credits for these settings. Try a shorter clip or 480p." : "You've used your video credits.", "info");
+      if (!st.credits) openOffer(st.profile, "video");
       return;
     }
     if (st.tab === "swap") { await generateSwap(); return; }
@@ -489,6 +494,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
       onChange();
     } catch (e) {
       toast(errorText(e));
+      if (/No video credits|Upgrade required/.test(e?.message || "")) openOffer(st.profile, "video");
     }
     st.busy = false;
     renderFooter();

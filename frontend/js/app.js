@@ -1,5 +1,6 @@
 import { startI18n } from "./i18n.js";
-import { api, tokens, setOnLogout, setOnBanned } from "./api.js";
+import { api, tokens, setOnLogout, setOnBanned, rememberRef } from "./api.js";
+import { listenForInstall } from "./pwa.js";
 import { renderLogin } from "./auth.js";
 import { renderApp } from "./chat.js";
 import { renderLanding } from "./landing.js";
@@ -109,4 +110,6 @@ addEventListener("hashchange", () => {
 setOnLogout(logout);
 setOnBanned(showBanned);
 startI18n();   // before the first render, so nothing flashes in English
+rememberRef();
 start();
+listenForInstall();

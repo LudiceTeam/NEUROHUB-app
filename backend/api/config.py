@@ -44,6 +44,26 @@ AsyncSessionLocal = sessionmaker(
 #   voices_amount own (cloned) voices
 # Sized so that even a user who spends everything with long chats stays profitable.
 FREE_PLAN = {"requests": 25, "nano_req": 1, "video": 0, "photos": 1}
+# The free plan's Pro request comes back every day (paid plans refill theirs every 30 days),
+# so there is always a reason to come back tomorrow: one free image, song or top-model answer.
+FREE_PRO_REFILL_DAYS = 1
+# Every free account gets this many video credits once, to try video (1 credit = a short clip on the cheaper models).
+FREE_TRIAL_VIDEO = 1
+
+# One-off packs (YooKassa, no subscription). They add to the balance and are kept through the monthly
+# refills until spent (see bonus_premium / bonus_video in main_core.refil_all_requests).
+PACKS = {
+    "pro5": {"rub": 99, "premium": 5, "video": 0, "title": "Veora: 5 Pro-запросов"},
+    "video1": {"rub": 149, "premium": 0, "video": 1, "title": "Veora: 1 видео"},
+}
+
+# Streak: every STREAK_REWARD_DAYS days in a row give one Pro request that doesn't expire.
+STREAK_REWARD_DAYS = 3
+STREAK_REWARD_PREMIUM = 1
+
+# Invites: when an invited friend signs up, both get these Pro requests (up to MAX_REFERRALS friends).
+REFERRAL_REWARD_PREMIUM = 3
+MAX_REFERRALS = 20
 
 # Daily limits are counted in credits: every request costs what the model really costs.
 # 1 credit = the worst-case cost of a fast model (~$0.0024 with the caps below). Models not listed

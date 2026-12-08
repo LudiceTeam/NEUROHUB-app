@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { h, icon, modal, toast, errorText, confirmModal } from "./dom.js";
 import { lang } from "./i18n.js";
-import { PLANS, planFeatures, rubles } from "./plans.js";
+import { PLANS, PACKS, planFeatures, rubles } from "./plans.js";
 import { CONTACT_EMAIL } from "./legal.js";
 
 const PLAN_NAMES = Object.fromEntries(PLANS.map((p) => [p.id, p.name]));
@@ -66,8 +66,71 @@ export function openPlans(profile) {
       card.style.setProperty("--my", `${e.clientY - r.top}px`);
     });
 
-    return h("div", { class: "stack plans" }, soon, grid, h("div", { class: "plans-foot" }, note, plansConsent()));
+    return h("div", { class: "stack plans" }, soon, compareNote(), grid,
+      h("div", { class: "plans-foot" }, note, plansConsent()),
+      h("h3", { class: "packs-title" }, "No subscription? Buy a pack"),
+      packsGrid());
   }, { wide: true });
+}
+
+// Price next to what people would otherwise pay: the strongest argument for Russian users.
+function compareNote() {
+  return h("p", { class: "plans-compare" }, icon("spark"),
+    h("span", {}, "ChatGPT Plus alone costs about 2 000 ₽ a month and needs a foreign card. Veora gives you ChatGPT, Claude, Gemini, images and video from 499 ₽ — paid with a Russian card."));
+}
+
+const PACK_TEXT = {
+  pro5: { title: "5 Pro requests", text: "5 images, songs or answers from top models (GPT-5, Claude Opus…)" },
+  video1: { title: "1 video", text: "A short clip up to 8 seconds on the fast video models. Also unlocks \"Put yourself in a video\"." },
+};
+
+async function buyPack(pack, btn) {
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "Opening payment…";
+  try {
+    const { payment_url } = await api.buyPack(pack.id);
+    location.href = payment_url;
+  } catch (e) {
+    toast(errorText(e));
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
+/** One-off packs: no subscription, kept until spent. `first` puts that pack first and highlights it. */
+function packsGrid(first = null) {
+  const packs = first ? [...PACKS].sort((a, b) => (b.id === first) - (a.id === first)) : PACKS;
+  return h("div", { class: "packs" },
+    h("div", { class: "packs-grid" }, packs.map((pack) => {
+      const btn = h("button", { class: `plan-btn${pack.id === first ? " primary" : ""}`, type: "button",
+        onclick: () => buyPack(pack, btn) }, `Buy for ${rubles(pack.rub)}`);
+      return h("div", { class: `pack-card${pack.id === first ? " popular" : ""}` },
+        h("span", { class: "pack-icon" }, icon(pack.video ? "film" : "spark")),
+        h("div", { class: "pack-text" }, h("strong", {}, PACK_TEXT[pack.id]?.title || pack.id),
+          h("span", {}, PACK_TEXT[pack.id]?.text || "")),
+        btn);
+    })),
+    h("p", { class: "muted small plans-legal" }, ...(lang === "ru"
+      ? ["Разовая покупка без подписки и автосписаний, запросы не сгорают. Оплачивая, вы принимаете ",
+        h("a", { href: `${location.pathname}#offer`, target: "_blank", rel: "noopener" }, "договор-оферту"), "."]
+      : ["One-time purchase: no subscription, no automatic charges, never expires. By paying you accept the ",
+        h("a", { href: `${location.pathname}#offer`, target: "_blank", rel: "noopener" }, "public offer"), "."])));
+}
+
+/**
+ * Shown right when the user hits a limit: the matching pack first (cheapest way to continue),
+ * then the plans. kind: "video" | "pro".
+ */
+export function openOffer(profile, kind = "pro") {
+  const video = kind === "video";
+  return modal(video ? "Make your video" : "Keep creating", (close) => h("div", { class: "stack offer" },
+    h("p", { class: "muted" }, video
+      ? "Videos need video credits. Get one video without a subscription — or a plan with videos every month."
+      : "You've used today's Pro request. Get more without a subscription — or a plan with Pro requests every month."),
+    packsGrid(video ? "video1" : "pro5"),
+    h("button", { class: "btn ghost offer-plans", type: "button", onclick: () => { close(); openPlans(profile); } },
+      "See plans — from 499 ₽ / month")), { wide: true });
 }
 
 /** Subscription management: plan, next charge, saved card, auto-renewal. */
@@ -170,7 +233,7 @@ export function openPortal() {
  * YooKassa returns here even if the payment page was just closed, so success is confirmed by polling.
  * The plan is switched on by the webhook, so on success we poll the profile until it shows up.
  */
-export async function handleBillingReturn({ reloadProfile, hasPlan }) {
+export async function handleBillingReturn({ reloadProfile, hasPlan, packsBought = () => 0 }) {
   const params = new URLSearchParams(location.search);
   const checkout = params.get("checkout");
   const portal = params.get("portal");
@@ -179,6 +242,18 @@ export async function handleBillingReturn({ reloadProfile, hasPlan }) {
 
   if (checkout === "cancel") { toast("Checkout canceled — no charge was made.", "info"); return; }
   if (portal) { await reloadProfile(); toast("Subscription settings updated.", "info"); return; }
+
+  if (checkout === "pack") {
+    const before = packsBought();
+    toast("Checking your payment…", "info");
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      await reloadProfile();
+      if (packsBought() > before) { toast("Done! The pack is on your balance.", "ok"); return; }
+    }
+    toast("We couldn't confirm the payment yet. If you paid, the pack will appear in a minute; if you closed the payment page, nothing was charged.", "info");
+    return;
+  }
 
   toast("Checking your payment…", "info");
   for (let i = 0; i < 10; i++) {

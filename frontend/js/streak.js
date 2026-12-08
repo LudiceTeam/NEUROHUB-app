@@ -5,6 +5,7 @@ import { openPlans } from "./billing.js";
 const REWARD_DAYS = 30;                          // backend gives a free month of Starter at 30 days
 const RESUME_PLANS = ["Plus", "Premium", "Max", "Elite"];  // restoring a streak needs Plus or higher
 const RESUMES_PER_MONTH = 3;                                // backend refil_resumes: 3 every 30 days
+export const BONUS_DAYS = 3;                     // backend STREAK_REWARD_DAYS: +1 Pro request every 3 days in a row
 
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -51,6 +52,13 @@ export function streakCard(state, { onChange = () => {} } = {}) {
             : info.alive ? "Send a message today to keep your streak." : "Send a message to start a new streak.")),
         h("div", { class: "streak-record", title: "Your best streak" },
           h("span", { "aria-hidden": "true" }, icon("trophy")), h("strong", {}, String(info.record)), h("small", {}, "Best"))),
+
+      h("div", { class: "streak-bonus" },
+        h("span", { class: "streak-bonus-dots", "aria-hidden": "true" },
+          Array.from({ length: BONUS_DAYS }, (_, i) => h("i", { class: i < info.streak % BONUS_DAYS || (info.streak && info.doneToday && info.streak % BONUS_DAYS === 0) ? "on" : "" }))),
+        h("span", { class: "muted small" }, info.streak && info.doneToday && info.streak % BONUS_DAYS === 0
+          ? "+1 Pro request earned today — it never expires"
+          : `Every ${BONUS_DAYS} days in a row: +1 Pro request. ${BONUS_DAYS - (info.streak % BONUS_DAYS)} to go.`)),
 
       free && h("div", { class: "streak-reward" },
         h("div", { class: "streak-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(REWARD_DAYS), "aria-valuenow": String(progress) },

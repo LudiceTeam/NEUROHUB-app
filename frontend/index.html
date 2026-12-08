@@ -21,6 +21,19 @@
   <meta name="theme-color" content="#18191a" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)">
   <link rel="icon" href="logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Veora">
+  <!-- The static copy in #app is for search engines; people see a loading logo until the JS draws the page. -->
+  <script>document.documentElement.classList.add("js")</script>
+  <style>
+    .js #app > main { display: none; }
+    .js #app:has(> main) { position: fixed; inset: 0; display: grid; place-items: center; }
+    .js #app:has(> main)::before { content: ""; width: 56px; height: 56px; background: url(logo.png) center / contain no-repeat; animation: boot-logo 1.4s ease-in-out infinite; }
+    @keyframes boot-logo { 50% { opacity: .35; transform: scale(.94); } }
+  </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Onest:wght@500;600;700&display=swap" rel="stylesheet">

@@ -1,7 +1,9 @@
 import { api } from "./api.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
+import { lang } from "./i18n.js";
 import { mark } from "./model-picker.js";
-import { openPlans } from "./billing.js";
+import { openOffer } from "./billing.js";
+import { offerInstall } from "./pwa.js";
 import { improveButton } from "./prompt-improve.js";
 import { openLightbox } from "./lightbox.js";
 
@@ -15,6 +17,26 @@ const IDEAS = [
   "Minimal logo of a fox made of geometric shapes, orange on white",
   "Portrait of an astronaut cat, studio lighting, 85mm photo",
   "Poster for a summer jazz festival with bold lettering 'JAZZ NIGHTS'",
+];
+
+// "Trends of the week": photo templates people come back for. Swap them every week or two;
+// photo: true means the user adds their own photo first.
+const TRENDS = [
+  { title: "Anime me", photo: true,
+    en: "Turn the person in my photo into an anime character, Studio Ghibli style, soft colors, same face and hairstyle",
+    ru: "Преврати человека на моём фото в аниме-персонажа в стиле студии Ghibli, мягкие цвета, то же лицо и причёска" },
+  { title: "New Year card", photo: true,
+    en: "The person from my photo in a cozy New Year scene: snow, garland lights, a Christmas tree, warm festive mood, photorealistic",
+    ru: "Человек с моего фото в уютной новогодней сцене: снег, гирлянды, ёлка, тёплое праздничное настроение, фотореализм" },
+  { title: "Movie poster", photo: true,
+    en: "A blockbuster movie poster starring the person from my photo, dramatic lighting, big title, cinematic",
+    ru: "Постер голливудского блокбастера, где в главной роли человек с моего фото, драматичный свет, крупное название, кинематографично" },
+  { title: "Action figure", photo: true,
+    en: "The person from my photo as a collectible action figure in a blister package with accessories, product photo",
+    ru: "Человек с моего фото в виде коллекционной фигурки в блистерной упаковке с аксессуарами, предметная съёмка" },
+  { title: "Pet portrait", photo: true,
+    en: "A royal Renaissance oil portrait of my pet from the photo, in a velvet cape and a crown",
+    ru: "Парадный портрет моего питомца с фото в стиле эпохи Возрождения, бархатная мантия и корона, масло" },
 ];
 
 const ratioParts = (r) => r.split(":").map(Number);
@@ -42,7 +64,7 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
   const perImage = () => st.resolutions[st.resolution] ?? 1;
   const cost = () => perImage() * st.count;
   const paid = () => PAID_PLANS.some((k) => st.profile?.[k]);
-  // The free plan gets one Pro request a month; it's locked only once that's spent.
+  // The free plan gets one Pro request a day (plus bought ones); it's locked only once they're spent.
   const locked = () => Boolean(st.profile) && !paid() && !(st.credits > 0);
   const pending = () => st.items.some((j) => j.status === "pending" || j.status === "processing");
   const save = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ratio: st.ratio, resolution: st.resolution, count: st.count })); } catch { /* private mode */ } };
@@ -169,9 +191,10 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
   // ---------- generate ----------
   async function generate() {
     if (st.busy) return;
-    if (locked()) { openPlans(st.profile); return; }
+    if (locked()) { openOffer(st.profile, "pro"); return; }
     if (st.credits != null && st.credits < cost()) {
       toast(st.count > 1 ? "Not enough Pro requests. Try fewer variants or Standard quality." : "Not enough Pro requests for this image.", "info");
+      if (st.credits < 1) openOffer(st.profile, "pro");
       return;
     }
     const text = prompt.value.trim();
@@ -192,8 +215,10 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
       renderGallery();
       startPolling();
       onChange();
+      setTimeout(offerInstall, 4000);
     } catch (e) {
       toast(errorText(e));
+      if (/No premium requests|Upgrade required/.test(e?.message || "")) openOffer(st.profile, "pro");
     }
     st.busy = false;
     renderFooter();
@@ -256,7 +281,8 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
   function renderGallery() {
     const done = st.items.reduce((n, j) => n + (j.urls?.length || 0), 0);
     head.replaceChildren(h("div", {}, h("h2", {}, "Photo studio"),
-      h("p", { class: "muted small" }, st.items.length ? `${done} ${done === 1 ? "image" : "images"}` : "Create and edit images with the best models")));
+      h("p", { class: "muted small" }, st.items.length ? `${done} ${done === 1 ? "image" : "images"}` : "Create and edit images with the best models")),
+      trendsRow());
     if (!st.loaded) {
       gallery.replaceChildren(...Array.from({ length: 4 }, () => h("div", { class: "ps-job" }, h("div", { class: "ps-tile skel", style: "aspect-ratio:1" }))));
       return;
@@ -272,6 +298,17 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
       return;
     }
     gallery.replaceChildren(...st.items.map(job));
+  }
+
+  function trendsRow() {
+    return h("div", { class: "ps-trends", role: "group", "aria-label": "Trends of the week" },
+      h("span", { class: "ps-trends-label" }, icon("flame"), "Trends"),
+      TRENDS.map((t) => h("button", { class: "vs-idea ps-trend", type: "button", onclick: () => {
+        prompt.value = lang === "ru" ? t.ru : t.en;
+        renderFooter();
+        prompt.focus();
+        if (t.photo && !st.refs.length) toast("Add your photo with the + button, then tap Generate.", "info");
+      } }, t.title)));
   }
 
   function reuse(j) {
