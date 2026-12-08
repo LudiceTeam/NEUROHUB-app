@@ -1,4 +1,4 @@
-"""Tries face swap models on OpenRouter before one goes into FACE_SWAP_MODEL (backend/api/config.py).
+"""Tries face swap models on OpenRouter before one goes into VIDEO_EDIT_MODEL (backend/api/config.py).
 
     OPEN_AI=sk-or-... python scripts/test_faceswap.py https://link/to/clip.mp4 selfie.jpg [model ...]
 

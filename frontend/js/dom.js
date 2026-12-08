@@ -89,8 +89,6 @@ const ERRORS = {
   "Clip too short": "The clip is shorter than 4 seconds.",
   "Clip too large": "The clip is larger than 100 MB.",
   "Clip resolution too low": "The video resolution is too low. Use at least 480p (854×480) or 640×640.",
-  "Confirm the face swap rules": "Tick the box to confirm the face swap rules.",
-  "Add a photo of your face": "Add a photo of your face.",
   "Invalid google token": "Google sign-in failed. Try again or use email.",
   "Email is not verified": "Your Google account email isn't verified.",
   "Not enough credits": "Not enough credits left today for this model. Pick a cheaper model or upgrade your plan.",

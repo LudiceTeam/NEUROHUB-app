@@ -48,6 +48,10 @@ const MODE_MODELS_KEY = "veora_mode_models";   // { chat, photo, video, music, v
 // Ready-made tasks on the empty chat screen: most people don't know what to ask, so one tap
 // opens the right mode with a prompt to start from. hint: what to add before sending.
 const SCENARIOS = [
+  { mode: "video", icon: "film", title: "Replace someone in a video",
+    en: "Replace the person in my video with the monkey from the picture, same moves",
+    ru: "Замени человека в моём видео на обезьяну с картинки, движения те же",
+    hint: "Add your video (e.g. from TikTok) and a picture, then tap Generate." },
   { mode: "photo", icon: "gallery", title: "Make an avatar",
     en: "Turn my photo into a stylish 3D cartoon avatar, bright background, Pixar style",
     ru: "Сделай из моего фото стильную аватарку в стиле 3D-мультфильма Pixar, яркий фон",

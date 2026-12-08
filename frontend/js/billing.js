@@ -81,7 +81,7 @@ function compareNote() {
 
 const PACK_TEXT = {
   pro5: { title: "5 Pro requests", text: "5 images, songs or answers from top models (GPT-5, Claude Opus…)" },
-  video1: { title: "1 video", text: "A short clip up to 8 seconds on the fast video models. Also unlocks \"Put yourself in a video\"." },
+  video1: { title: "1 video", text: "A short clip up to 8 seconds on the fast video models. Also lets you edit your own videos." },
 };
 
 async function buyPack(pack, btn) {

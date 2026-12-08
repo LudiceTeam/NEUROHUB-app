@@ -409,34 +409,36 @@ MAX_VIDEO_PROMPT = 2000
 # One video credit is worth this much OpenRouter spend; a clip costs as many credits as it needs.
 VIDEO_CREDIT_USD = 0.75
 
-# "Put yourself in a video": a video-editing model gets the user's clip plus their selfie and swaps
-# the main person's face. Check the model with scripts/test_faceswap.py before changing it; the price
-# is OpenRouter's per second of output and decides how many video credits a clip costs.
-# The studio hides the tab and /videos/faceswap answers 404 while this is False.
-# Note: Seedance and Grok refuse selfies of real people (PrivacyInformation); those jobs fail and are refunded.
-FACE_SWAP_ENABLED = True
-FACE_SWAP_MODEL = "bytedance/seedance-2.5"
-FACE_SWAP_USD_PER_SECOND = 0.15
-FACE_SWAP_RESOLUTION = "720p"
-FACE_SWAP_EXTRA = {"watermark": True}   # the provider's own "AI generated" mark
+# Editing a video the user uploads (e.g. from TikTok): the clip plus an optional picture goes to a video
+# editing model together with the user's own prompt ("replace the man with the monkey from the picture",
+# "make it anime"…). The price is OpenRouter's per second of output and decides how many video credits a
+# clip costs. The studio hides the "reference video" slot and the API refuses edits while this is False.
+# Note: Seedance and Grok refuse photos of real people (PrivacyInformation); those jobs fail and are refunded.
+VIDEO_EDIT_ENABLED = True
+VIDEO_EDIT_MODEL = "bytedance/seedance-2.5"
+VIDEO_EDIT_USD_PER_SECOND = 0.15
+VIDEO_EDIT_RESOLUTION = "720p"
+VIDEO_EDIT_EXTRA = {"watermark": True}   # the provider's own "AI generated" mark
 # In editing mode Seedance takes the shape and length from the source clip and refuses anything else
 # (ratio "adaptive", duration -1). OpenRouter doesn't accept "adaptive", so no aspect_ratio is sent at all.
-FACE_SWAP_OUTPUT = {"duration": -1}
-MAX_FACE_SWAP_SECONDS = 10
-MIN_FACE_SWAP_SECONDS = 4                 # Seedance edits clips of 4–30 s
-MIN_FACE_SWAP_PIXELS = 407_696           # Seedance 2.5 refuses smaller clips (about 854×480 or 640×640)
-MAX_FACE_SWAP_SIZE = 100 * 1024 * 1024    # the upload; longer clips are cut to MAX_FACE_SWAP_SECONDS on the server
-FACE_SWAP_PROMPT = (
-    "Edit the reference video: replace the face of the main person with the face of the person in the "
-    "reference photo, so it looks like the person from the photo. Keep everything else exactly as in the "
-    "video: body, clothes, hair outline, movements, expressions, lip movement, background, camera, lighting "
-    "and timing. Photorealistic, consistent across every frame."
+VIDEO_EDIT_OUTPUT = {"duration": -1}
+MAX_VIDEO_EDIT_SECONDS = 10
+MIN_VIDEO_EDIT_SECONDS = 4                 # Seedance edits clips of 4–30 s
+MIN_VIDEO_EDIT_PIXELS = 407_696           # Seedance 2.5 refuses smaller clips (about 854×480 or 640×640)
+MAX_VIDEO_EDIT_SIZE = 100 * 1024 * 1024    # the upload; longer clips are cut to MAX_VIDEO_EDIT_SECONDS on the server
+MAX_VIDEO_EDIT_IMAGES = 2
+# Put before the user's prompt so the model knows the video and pictures are references to edit, not to imitate.
+VIDEO_EDIT_PREFIX = (
+    "Edit the reference video according to the instructions below. Keep everything that the instructions "
+    "don't mention exactly as in the video: movements, timing, camera, background, lighting and sound. "
+    "If a reference image is given, use it for whatever the instructions say it is for. Photorealistic, "
+    "consistent across every frame. Instructions: "
 )
 
 
-def face_swap_cost(seconds:float) -> int:
-    """Video credits for swapping the face in a clip of this length."""
-    return max(1, math.ceil(round(FACE_SWAP_USD_PER_SECOND * math.ceil(seconds) / VIDEO_CREDIT_USD, 6)))
+def video_edit_cost(seconds:float) -> int:
+    """Video credits for editing a clip of this length."""
+    return max(1, math.ceil(round(VIDEO_EDIT_USD_PER_SECOND * math.ceil(seconds) / VIDEO_CREDIT_USD, 6)))
 
 
 def video_credit_cost(model:str, duration:int, resolution:str) -> int:

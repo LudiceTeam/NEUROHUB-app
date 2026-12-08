@@ -59,7 +59,7 @@ from backend.database.notify_db.notify_core import migrate_notify_tables,get_not
 from backend.api.config import PACKS,REFERRAL_REWARD_PREMIUM,MAX_REFERRALS,STREAK_REWARD_DAYS,STREAK_REWARD_PREMIUM
 from backend.api.config import VIDEO_INPUT_MODELS,VIDEO_INPUT_MODEL,VIDEO_INPUT_FREE_MODEL,MAX_VIDEO_INPUT_SIZE,MAX_VIDEO_INPUT_SECONDS,VIDEO_INPUT_CREDITS_PER_MINUTE
 from backend.api.video_input import VIDEO_INPUT_TYPES,mp4_duration,mp4_pixels,normalize_clip,FFMPEG
-from backend.api.config import FACE_SWAP_ENABLED,FACE_SWAP_OUTPUT,FACE_SWAP_MODEL,FACE_SWAP_USD_PER_SECOND,FACE_SWAP_RESOLUTION,FACE_SWAP_EXTRA,FACE_SWAP_PROMPT,MAX_FACE_SWAP_SECONDS,MIN_FACE_SWAP_SECONDS,MIN_FACE_SWAP_PIXELS,MAX_FACE_SWAP_SIZE,face_swap_cost
+from backend.api.config import VIDEO_EDIT_ENABLED,VIDEO_EDIT_OUTPUT,VIDEO_EDIT_MODEL,VIDEO_EDIT_USD_PER_SECOND,VIDEO_EDIT_RESOLUTION,VIDEO_EDIT_EXTRA,VIDEO_EDIT_PREFIX,MAX_VIDEO_EDIT_SECONDS,MIN_VIDEO_EDIT_SECONDS,MIN_VIDEO_EDIT_PIXELS,MAX_VIDEO_EDIT_SIZE,video_edit_cost
 from backend.database.music_db.music_core import migrate_music_table,create_music_task,set_music_result,get_user_music,get_music_track,delete_music_track
 from backend.api.config import models,expensive_models,image_generation_models,video_generation_models,VIDEO_MODEL_SPECS,VIDEO_DEFAULTS,MAX_VIDEO_PROMPT,video_credit_cost,tts_models,MAX_TTS_CHARS,CLONE_MODELS,CLONE_MODEL_PREFERENCE,MAX_OUTPUT_TOKENS,FREE_MODELS,FREE_PRO_MODELS,FREE_DEFAULT_MODEL,PAID_DEFAULT_MODEL,FREE_PLAN,model_credits,SUBSCRIPTIONS,generate_promt_for_image_models,gennerate_promt_for_video_generation,generate_main_promt
 import aiohttp
@@ -1394,8 +1394,8 @@ async def video_models_handler(request:Request, user_data:dict = Depends(get_cur
         "defaults": VIDEO_DEFAULTS,
         "max_prompt": MAX_VIDEO_PROMPT,
         "credit_usd": VIDEO_CREDIT_USD,
-        # "Put yourself in a video": the studio shows the price before upload (see face_swap_cost).
-        "face_swap": {"usd_per_second": FACE_SWAP_USD_PER_SECOND, "min_seconds": MIN_FACE_SWAP_SECONDS, "max_seconds": MAX_FACE_SWAP_SECONDS, "min_pixels": MIN_FACE_SWAP_PIXELS, "auto_fix": bool(FFMPEG), "enabled": FACE_SWAP_ENABLED},
+        # Editing an uploaded video: the studio shows the price before upload (see video_edit_cost).
+        "video_edit": {"usd_per_second": VIDEO_EDIT_USD_PER_SECOND, "min_seconds": MIN_VIDEO_EDIT_SECONDS, "max_seconds": MAX_VIDEO_EDIT_SECONDS, "min_pixels": MIN_VIDEO_EDIT_PIXELS, "auto_fix": bool(FFMPEG), "enabled": VIDEO_EDIT_ENABLED},
     }
 
 
@@ -1440,12 +1440,21 @@ async def video_generate_handler(
         seed:Optional[int] = Form(None),
         first_frame:Optional[UploadFile] = File(None),
         last_frame:Optional[UploadFile] = File(None),
+        reference_video:Optional[UploadFile] = File(None),
         user_data_jwt:dict = Depends(get_current_user)):
+    """Text/photo to video with the picked model. With reference_video the user's clip is edited instead
+    (by VIDEO_EDIT_MODEL, following the prompt; the frames become reference pictures)."""
     try:
         user_id = user_data_jwt["user_id"]
         await check_ban(user_id)
         await update_last_online(user_data_jwt["device_id"])
         await refil_all_requests(user_id)
+
+        if reference_video is not None:
+            try:
+                return await edit_user_video(user_id, reference_video, [first_frame, last_frame], prompt.strip())
+            finally:
+                await reference_video.close()
 
         spec = VIDEO_MODEL_SPECS.get(model)
         prompt = prompt.strip()
@@ -1494,122 +1503,93 @@ async def video_generate_handler(
         raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
 
 
-FACE_SWAP_ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+async def edit_user_video(user_id:str, video:UploadFile, pictures:List, prompt:str) -> dict:
+    """The user's clip (e.g. from TikTok) plus up to two pictures, edited by VIDEO_EDIT_MODEL as the
+    prompt says: "replace the man with the monkey from the picture", "make it a cartoon"…
+    Runs like a studio video: credits are taken now, the clip shows up in /videos/list and the credits
+    come back if it fails."""
+    if not VIDEO_EDIT_ENABLED:
+        raise HTTPException(status_code = status.HTTP_404_NOT_FOUND, detail = "Not found")
+    if not prompt:
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Describe the video")
+    if len(prompt) > MAX_VIDEO_PROMPT:
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Prompt is too long")
+    user_data = await get_user_state(user_id)
+    # Paying customers only (a plan or a bought pack), not the free trial video.
+    if not has_paid_plan(user_data) and not user_data.get("packs_bought"):
+        raise HTTPException(status_code = status.HTTP_403_FORBIDDEN, detail = "Upgrade required")
 
+    video_bytes = await video.read(MAX_VIDEO_EDIT_SIZE + 1)
+    if len(video_bytes) > MAX_VIDEO_EDIT_SIZE:
+        raise HTTPException(status_code = 413, detail = "Clip too large")
+    mime = magic.from_buffer(video_bytes[:8192], mime = True)
+    # Only real video files reach ffmpeg (a text playlist could make it read other files).
+    if not mime.startswith("video/"):
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unsupported video format")
+    # TikTok and phone clips are often too long, too small, fragmented MP4 (no length in the header),
+    # HEVC or WebM: ffmpeg turns any of them into a plain MP4 of the first seconds, scaled up if needed.
+    # Without ffmpeg the clip must already fit.
+    normalized = await normalize_clip(video_bytes, MAX_VIDEO_EDIT_SECONDS, MIN_VIDEO_EDIT_PIXELS)
+    if normalized:
+        video_bytes, mime = normalized, "video/mp4"
+    elif mime not in VIDEO_INPUT_TYPES:
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unsupported video format")
+    seconds = await asyncio.to_thread(mp4_duration, video_bytes)
+    if seconds is None:
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unsupported video format")
+    if seconds > MAX_VIDEO_EDIT_SECONDS + 0.5:
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Clip too long")
+    if seconds < MIN_VIDEO_EDIT_SECONDS:
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Clip too short")
+    pixels = await asyncio.to_thread(mp4_pixels, video_bytes)
+    if pixels is not None and pixels < MIN_VIDEO_EDIT_PIXELS:
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Clip resolution too low")
 
-@app.post("/videos/faceswap")
-@limiter.limit("5/minute")
-async def video_faceswap_handler(
-        request:Request,
-        video:UploadFile = File(...),
-        selfie:UploadFile = File(...),
-        consent:bool = Form(False),
-        aspect_ratio:str = Form("9:16"),
-        notes:Optional[str] = Form(None),
-        user_data_jwt:dict = Depends(get_current_user)):
-    """Puts the user's face (from a selfie) on the main person of a short clip. Runs like a studio video:
-    credits are taken now, the clip shows up in /videos/list and the credits come back if it fails."""
-    try:
-        user_id = user_data_jwt["user_id"]
-        await check_ban(user_id)
-        await update_last_online(user_data_jwt["device_id"])
-        await refil_all_requests(user_id)
+    images = [f for f in [await read_frame(p, "first_frame") for p in pictures if p is not None] if f]
 
-        if not FACE_SWAP_ENABLED:
-            raise HTTPException(status_code = status.HTTP_404_NOT_FOUND, detail = "Not found")
-        if not consent:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Confirm the face swap rules")
-        user_data = await get_user_state(user_id)
-        # Paying customers only (a plan or a bought pack), not the free trial video.
-        if not has_paid_plan(user_data) and not user_data.get("packs_bought"):
-            raise HTTPException(status_code = status.HTTP_403_FORBIDDEN, detail = "Upgrade required")
+    cost = video_edit_cost(seconds)
+    if not await take_video_credits(user_id, cost):
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "No video credits")
 
-        video_bytes = await video.read(MAX_FACE_SWAP_SIZE + 1)
-        if len(video_bytes) > MAX_FACE_SWAP_SIZE:
-            raise HTTPException(status_code = 413, detail = "Clip too large")
-        mime = magic.from_buffer(video_bytes[:8192], mime = True)
-        # Only real video files reach ffmpeg (a text playlist could make it read other files).
-        if not mime.startswith("video/"):
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unsupported video format")
-        # TikTok and phone clips are often too long, too small, fragmented MP4 (no length in the header),
-        # HEVC or WebM: ffmpeg turns any of them into a plain MP4 of the first seconds, scaled up if needed.
-        # Without ffmpeg the clip must already fit.
-        normalized = await normalize_clip(video_bytes, MAX_FACE_SWAP_SECONDS, MIN_FACE_SWAP_PIXELS)
-        if normalized:
-            video_bytes, mime = normalized, "video/mp4"
-        elif mime not in VIDEO_INPUT_TYPES:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unsupported video format")
-        seconds = await asyncio.to_thread(mp4_duration, video_bytes)
-        if seconds is None:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unsupported video format")
-        if seconds > MAX_FACE_SWAP_SECONDS + 0.5:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Clip too long")
-        if seconds < MIN_FACE_SWAP_SECONDS:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Clip too short")
-        pixels = await asyncio.to_thread(mp4_pixels, video_bytes)
-        if pixels is not None and pixels < MIN_FACE_SWAP_PIXELS:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Clip resolution too low")
+    _, ext = VIDEO_INPUT_TYPES[mime]
+    source_key = await AWS_CLIENT.upload_file(
+        file_path = f"{uuid.uuid4()}.{ext}",
+        file_data = video_bytes,
+        content_type = "video/quicktime" if ext == "mov" else "video/mp4"
+    )
+    del video_bytes
+    body = {
+        "model": VIDEO_EDIT_MODEL,
+        "prompt": VIDEO_EDIT_PREFIX + prompt,
+        "resolution": VIDEO_EDIT_RESOLUTION,
+        **VIDEO_EDIT_OUTPUT,
+        # The provider downloads the clip itself, so it gets a link that outlives the queue.
+        "input_references": [
+            {"type": "video_url", "video_url": {"url": AWS_CLIENT.sign(source_key, expires = 3 * 3600, cache = False)}},
+            *({"type": "image_url", "image_url": {"url": image["url"]}} for image in images),
+        ],
+        **VIDEO_EDIT_EXTRA,
+    }
 
-        face = await read_frame(selfie, "first_frame")
-        if face is None:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Add a photo of your face")
-        notes = (notes or "").strip()[:500]
-        if aspect_ratio not in FACE_SWAP_ASPECTS:
-            aspect_ratio = "16:9"
-
-        cost = face_swap_cost(seconds)
-        if not await take_video_credits(user_id, cost):
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "No video credits")
-
-        _, ext = VIDEO_INPUT_TYPES[mime]
-        source_key = await AWS_CLIENT.upload_file(
-            file_path = f"{uuid.uuid4()}.{ext}",
-            file_data = video_bytes,
-            content_type = "video/quicktime" if ext == "mov" else "video/mp4"
-        )
-        del video_bytes
-        duration = max(1, round(seconds))
-        prompt = FACE_SWAP_PROMPT + (f" Extra wishes: {notes}" if notes else "")
-        body = {
-            "model": FACE_SWAP_MODEL,
-            "prompt": prompt,
-            "resolution": FACE_SWAP_RESOLUTION,
-            **FACE_SWAP_OUTPUT,
-            # The provider downloads the clip itself, so it gets a link that outlives the queue.
-            "input_references": [
-                {"type": "video_url", "video_url": {"url": AWS_CLIENT.sign(source_key, expires = 3 * 3600, cache = False)}},
-                {"type": "image_url", "image_url": {"url": face["url"]}},
-            ],
-            **FACE_SWAP_EXTRA,
-        }
-
-        task_id = str(uuid.uuid4())
-        created = await create_video_task(
-            id = task_id, user_id = user_id,
-            prompt = encrypt(notes or "Face swap", os.getenv("HASH_MESSAGES_KEY")),
-            model = FACE_SWAP_MODEL, duration = duration, aspect_ratio = aspect_ratio, resolution = FACE_SWAP_RESOLUTION,
-            audio = True, cost = cost, in_studio = True
-        )
-        if not created:
-            await refund_video_credits(user_id, cost)
-            raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
-        # Kept for complaints: who swapped which clip and when (the source stays in S3).
-        logger.info("FACE SWAP user=%s task=%s source=%s seconds=%.1f", user_id, task_id, source_key, seconds)
-
-        start_video_task(
-            task_id = task_id, prompt = prompt, model = FACE_SWAP_MODEL, message_id = None, user_id = user_id,
-            cost = cost, edit = body
-        )
-        rows = await get_studio_videos(user_id, limit = 1)
-        return {"result": video_item(rows[0]) if rows else {"id": task_id, "status": "pending"}, "cost": cost}
-    except HTTPException:
-        raise
-    except Exception:
-        logger.exception("ERROR")
+    task_id = str(uuid.uuid4())
+    created = await create_video_task(
+        id = task_id, user_id = user_id,
+        prompt = encrypt(prompt, os.getenv("HASH_MESSAGES_KEY")),
+        model = VIDEO_EDIT_MODEL, duration = max(1, round(seconds)), aspect_ratio = "9:16", resolution = VIDEO_EDIT_RESOLUTION,
+        audio = True, cost = cost, in_studio = True
+    )
+    if not created:
+        await refund_video_credits(user_id, cost)
         raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
-    finally:
-        await video.close()
-        await selfie.close()
+    # Kept for complaints: who edited which clip and when (the source stays in S3).
+    logger.info("VIDEO EDIT user=%s task=%s source=%s seconds=%.1f images=%s", user_id, task_id, source_key, seconds, len(images))
+
+    start_video_task(
+        task_id = task_id, prompt = body["prompt"], model = VIDEO_EDIT_MODEL, message_id = None, user_id = user_id,
+        cost = cost, edit = body
+    )
+    rows = await get_studio_videos(user_id, limit = 1)
+    return {"result": video_item(rows[0]) if rows else {"id": task_id, "status": "pending"}, "cost": cost}
 
 
 class VideoDelete(BaseModel):
