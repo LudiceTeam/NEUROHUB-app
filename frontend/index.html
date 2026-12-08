@@ -30,9 +30,27 @@
   <script>document.documentElement.classList.add("js")</script>
   <style>
     .js #app > main { display: none; }
-    .js #app:has(> main) { position: fixed; inset: 0; display: grid; place-items: center; }
-    .js #app:has(> main)::before { content: ""; width: 56px; height: 56px; background: url(logo.png) center / contain no-repeat; animation: boot-logo 1.4s ease-in-out infinite; }
-    @keyframes boot-logo { 50% { opacity: .35; transform: scale(.94); } }
+    /* Loading screen: the logo as a rounded app icon with a soft violet glow, and a thin bar under it. */
+    .js #app:has(> main) {
+      position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+      background: radial-gradient(420px circle at 50% 46%, color-mix(in srgb, var(--accent, #5b4fc4) 14%, transparent), transparent 70%), var(--bg, #f7f7f4);
+    }
+    .js #app:has(> main)::before {
+      content: ""; width: 72px; height: 72px; border-radius: 20px;
+      background: url(logo.png) center / cover no-repeat;
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--text, #1b1c1a) 8%, transparent), 0 12px 40px color-mix(in srgb, var(--accent, #5b4fc4) 35%, transparent);
+      animation: boot-in .5s cubic-bezier(.2, .8, .2, 1) both, boot-float 2.4s ease-in-out .5s infinite;
+    }
+    .js #app:has(> main)::after {
+      content: ""; width: 96px; height: 3px; border-radius: 3px;
+      background: linear-gradient(90deg, transparent, var(--accent, #5b4fc4), transparent) 0 0 / 50% 100% no-repeat,
+        color-mix(in srgb, var(--text, #1b1c1a) 10%, transparent);
+      animation: boot-in .5s .1s both, boot-bar 1.1s ease-in-out infinite;
+    }
+    @keyframes boot-in { from { opacity: 0; transform: translateY(6px) scale(.96); } }
+    @keyframes boot-float { 50% { transform: translateY(-4px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text, #1b1c1a) 8%, transparent), 0 18px 48px color-mix(in srgb, var(--accent, #5b4fc4) 50%, transparent); } }
+    @keyframes boot-bar { from { background-position: -100% 0, 0 0; } to { background-position: 200% 0, 0 0; } }
+    @media (prefers-reduced-motion: reduce) { .js #app:has(> main)::before, .js #app:has(> main)::after { animation: none; } }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
