@@ -49,7 +49,7 @@ const formatElapsed = (ms) => {
  * Photo studio shown instead of the chat when an image model is selected.
  * onSelectModel(id) -> Promise (rejects to revert); onChange() reloads the profile after spending requests.
  */
-export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfile = () => null }) {
+export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfile = () => null, onItems = () => {} }) {
   const saved = (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; } })();
   const st = {
     models: [], ratios: ["1:1"], resolutions: { "1K": 1 }, maxVariants: 4, maxRefs: 4, maxPrompt: 2000,
@@ -263,7 +263,7 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
         h("span", {}, j.error || "The image couldn't be generated. Please try again."),
         h("small", { class: "muted" }, "Pro requests were refunded."))];
     }
-    return h("article", { class: `ps-job ${j.status}` },
+    return h("article", { class: `ps-job ${j.status}`, "data-id": j.id },
       h("div", { class: `ps-tiles n${Math.min(tiles.length, 4)}` }, tiles),
       h("div", { class: "ps-job-foot" },
         h("p", { class: "ps-prompt", title: j.prompt }, j.prompt || "—"),
@@ -279,6 +279,11 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
   }
 
   function renderGallery() {
+    drawGallery();
+    onItems();
+  }
+
+  function drawGallery() {
     const done = st.items.reduce((n, j) => n + (j.urls?.length || 0), 0);
     head.replaceChildren(h("div", {}, h("h2", {}, "Photo studio"),
       h("p", { class: "muted small" }, st.items.length ? `${done} ${done === 1 ? "image" : "images"}` : "Create and edit images with the best models")),
@@ -298,6 +303,16 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
       return;
     }
     gallery.replaceChildren(...st.items.map(job));
+  }
+
+  // Scrolls a card into view and flashes it (the sidebar list opens items this way).
+  function reveal(id) {
+    const card = el.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: "center", behavior: "smooth" });
+    card.classList.remove("flash");
+    void card.offsetWidth;
+    card.classList.add("flash");
   }
 
   function trendsRow() {
@@ -420,5 +435,15 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
     focus() { prompt.focus(); },
     // Fills the prompt (the welcome tour's examples) and puts the cursor at its end.
     setPrompt(text) { prompt.value = text; prompt.dispatchEvent(new Event("input")); prompt.focus(); },
+    // For the sidebar list: the jobs, and opening one (the viewer, or the card while it renders).
+    items: () => st.items,
+    loaded: () => st.loaded,
+    open(id) {
+      const j = st.items.find((x) => x.id === id);
+      if (j?.status === "completed" && j.urls?.length) {
+        const all = allImages();
+        openLightbox(all, Math.max(0, all.findIndex((x) => x.src === j.urls[0])));
+      } else reveal(id);
+    },
   };
 }

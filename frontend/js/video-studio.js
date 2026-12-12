@@ -72,7 +72,7 @@ const formatElapsed = (ms) => {
  * Video studio shown instead of the chat when a video model is selected.
  * onSelectModel(id) -> Promise (rejects to revert); onChange() reloads the profile after spending credits.
  */
-export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfile = () => null }) {
+export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfile = () => null, onItems = () => {} }) {
   const saved = (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; } })();
   const st = {
     models: [],
@@ -481,6 +481,11 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
   }
 
   function renderGallery() {
+    drawGallery();
+    onItems();
+  }
+
+  function drawGallery() {
     const done = st.items.filter((v) => v.status === "completed").length;
     galleryHead.replaceChildren(
       h("div", {}, h("h2", {}, "Video studio"), h("p", { class: "muted small" }, st.items.length ? `${done} ${done === 1 ? "video" : "videos"}` : "Turn a prompt or a photo into a short clip")));
@@ -500,6 +505,16 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
       return;
     }
     gallery.replaceChildren(...st.items.map(card));
+  }
+
+  // Scrolls a card into view and flashes it (the sidebar list opens items this way).
+  function reveal(id) {
+    const card = el.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: "center", behavior: "smooth" });
+    card.classList.remove("flash");
+    void card.offsetWidth;
+    card.classList.add("flash");
   }
 
   // Fullscreen player; the arrows go through every finished clip of the studio.
@@ -647,5 +662,14 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     focus() { prompt.focus(); },
     // Fills the prompt (the welcome tour's examples) and puts the cursor at its end.
     setPrompt(text) { prompt.value = text; prompt.dispatchEvent(new Event("input")); prompt.focus(); },
+    // The photo to animate ("Bring a photo to life" on the home screen, or a photo sent from the chat).
+    setStartFrame(file) { return setFrame("first_frame", file); },
+    // For the sidebar list: the clips, and opening one (the player, or the card while it renders).
+    items: () => st.items,
+    loaded: () => st.loaded,
+    open(id) {
+      const v = st.items.find((x) => x.id === id);
+      if (v?.status === "completed" && v.url) openViewer(v); else reveal(id);
+    },
   };
 }

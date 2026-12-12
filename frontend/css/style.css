@@ -2301,3 +2301,90 @@ textarea.improving {
 .vs-ref-text small { font-size: 12.5px; }
 .vs-ref.filled { padding: 0; border-style: solid; overflow: hidden; }
 .vs-ref.filled video { display: block; width: 100%; max-height: 220px; object-fit: contain; background: #000; }
+
+/* ---------- navigation: studios own their models and their sidebar ---------- */
+/* Models for pictures, video, music and voice are picked inside each studio, so the top bar
+   only offers chat models, and only in the chat. */
+.main.video-mode .topbar .model-picker, .main.photo-mode .topbar .model-picker,
+.main.music-mode .topbar .model-picker, .main.tts-mode .topbar .model-picker { display: none; }
+
+/* The studio's work in the sidebar */
+.side-count { padding-right: 8px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.studio-list { gap: 2px; }
+.studio-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 10px;
+  background: none; color: var(--text); text-align: left; transition: background .15s;
+}
+.studio-item:hover, .studio-item:focus-visible { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.studio-thumb {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px; overflow: hidden; border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-soft)); color: var(--accent);
+}
+.studio-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.studio-thumb .icon { width: 17px; height: 17px; }
+.studio-thumb .spinner { width: 16px; height: 16px; }
+.studio-item.failed .studio-thumb { background: color-mix(in srgb, var(--danger) 12%, var(--bg-soft)); color: var(--danger); }
+.studio-item-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.studio-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.studio-item-text small { color: var(--muted); font-size: 12px; }
+.studio-item.working .studio-item-text small { color: var(--accent); }
+
+/* A card opened from the sidebar lights up for a moment */
+.vs-card.flash, .ps-job.flash, .ms-track.flash { animation: card-flash 1.4s ease-out; }
+@keyframes card-flash {
+  0%, 30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+/* Home screen: four big doors */
+.home-cards {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; width: 100%; max-width: 760px; margin-top: 18px;
+}
+.home-card {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 148px; padding: 16px;
+  overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-elev); color: var(--text); text-align: left;
+  animation: fade-up-soft .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.1s + var(--i, 0) * 70ms);
+  transition: border-color .2s, box-shadow .2s, translate .25s cubic-bezier(.2, .8, .2, 1);
+}
+.home-card:hover { translate: 0 -3px; border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); box-shadow: var(--shadow); }
+.home-card strong { margin-top: auto; font-size: 15px; line-height: 1.25; }
+.home-card small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.home-card-icon {
+  display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 14px; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent);
+}
+.home-card-icon .icon { width: 20px; height: 20px; }
+/* The video doors lead: that's what most people come for */
+.home-card.video, .home-card.animate {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--bg-elev)), var(--bg-elev) 70%);
+}
+.home-card.video .home-card-icon, .home-card.animate .home-card-icon { background: var(--accent); color: var(--accent-text); }
+.home-ideas-title { margin: 22px 0 -10px !important; color: var(--muted); font-size: 13px; font-weight: 600; }
+@media (max-width: 760px) {
+  .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .home-card { min-height: 0; padding: 14px; }
+  .home-card-icon { width: 38px; height: 38px; margin-bottom: 10px; }
+}
+@media (max-width: 400px) { .home-card small { display: none; } }
+
+/* In the chat: "videos are made in the video studio" */
+.studio-hint {
+  display: flex; align-items: center; gap: 12px; max-width: 560px; margin-top: 8px; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev);
+}
+.studio-hint.is-redirect { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--bg-elev)); }
+.studio-hint-icon {
+  display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 11px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent);
+}
+.studio-hint-icon .icon { width: 18px; height: 18px; }
+.studio-hint-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.studio-hint-text strong { font-size: 14px; }
+.studio-hint-text span { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.studio-hint .btn { flex: none; white-space: nowrap; }
+@media (max-width: 560px) {
+  .studio-hint { flex-wrap: wrap; }
+  .studio-hint .btn { width: 100%; justify-content: center; }
+}
+.welcome:has(.home-cards) { padding-top: 5vh; }

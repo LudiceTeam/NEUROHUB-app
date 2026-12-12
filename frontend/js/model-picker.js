@@ -154,7 +154,12 @@ export const mark = (id, size = "") => logoMark(provider(id), size);
 // A custom dropdown for choosing the model. onSelect(id) may be async; throwing reverts the choice.
 // isLocked(id): PLUS model the user can't pick yet; onLocked(id) runs instead of selecting it.
 // gpt: { onSelect(g), onCreate(), onEdit(g), onDelete(g) } — the user's custom GPTs shown on top.
-export function createModelPicker({ value = "auto", onSelect, isLocked = () => false, onLocked = () => {}, gpt = null }) {
+// chatOnly: list only the chat models; pictures, video, music and voice are picked inside their studios.
+export function createModelPicker({ value = "auto", onSelect, isLocked = () => false, onLocked = () => {}, gpt = null, chatOnly = false }) {
+  const STUDIO_KINDS = new Set(["image", "video", "music", "voice"]);
+  const groups = chatOnly
+    ? MODEL_GROUPS.map(([g, ids]) => [g, ids.filter((id) => !STUDIO_KINDS.has(purpose(id)[1]))]).filter(([, ids]) => ids.length)
+    : MODEL_GROUPS;
   let current = value;
   let gpts = [];           // [{ gpt_id, gpt_name, gpt_promt }]
   let activeGpt = null;    // gpt_id when a custom GPT is on
@@ -183,7 +188,7 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
   let priceFilter = null;   // null | "free" | "paid"
   const PRICE_FILTERS = [["free", "Free models"], ["paid", "Paid models"]];
   const KIND_FILTERS = [["all", "All"], ["chat", "Chat"], ["image", "Photo"], ["video", "Video"], ["music", "Music"], ["voice", "Voice"]];
-  const COMPANIES = [...new Set(MODEL_GROUPS.flatMap(([, ids]) => ids).filter((id) => id !== "auto").map((id) => provider(id).name))];
+  const COMPANIES = [...new Set(groups.flatMap(([, ids]) => ids).filter((id) => id !== "auto").map((id) => provider(id).name))];
   const filters = h("div", { class: "model-filters" });
 
   function chip(label, active, onclick, lead = null) {
@@ -193,8 +198,8 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
   function renderFilters() {
     filters.replaceChildren(
       h("div", { class: "model-chip-row", role: "group", "aria-label": "Type" },
-        KIND_FILTERS.map(([key, label]) => chip(label, kindFilter === key, () => { kindFilter = key; renderFilters(); renderList(); })),
-        h("span", { class: "model-chip-sep", "aria-hidden": "true" }),
+        !chatOnly && KIND_FILTERS.map(([key, label]) => chip(label, kindFilter === key, () => { kindFilter = key; renderFilters(); renderList(); })),
+        !chatOnly && h("span", { class: "model-chip-sep", "aria-hidden": "true" }),
         PRICE_FILTERS.map(([key, label]) => chip(label, priceFilter === key, () => {
           priceFilter = priceFilter === key ? null : key;
           renderFilters();
@@ -202,7 +207,7 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
         }))),
       h("div", { class: "model-chip-row scroll", role: "group", "aria-label": "Company" },
         COMPANIES.map((name) => {
-          const sample = MODEL_GROUPS.flatMap(([, ids]) => ids).find((id) => id !== "auto" && provider(id).name === name);
+          const sample = groups.flatMap(([, ids]) => ids).find((id) => id !== "auto" && provider(id).name === name);
           return chip(name, companyFilter === name, () => {
             companyFilter = companyFilter === name ? null : name;
             renderFilters();
@@ -309,7 +314,7 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
     // Custom GPTs are chat assistants: shown unless the filters point elsewhere.
     const mine = (kindFilter === "all" || kindFilter === "chat") && !companyFilter && !priceFilter ? gptGroup(q) : null;
     if (mine) sections.push(mine);
-    for (const [group, ids] of MODEL_GROUPS) {
+    for (const [group, ids] of groups) {
       const matches = ids.filter((id) => passesFilters(id) && (!q || id.toLowerCase().includes(q) || modelLabel(id).toLowerCase().includes(q)
         || info(id).join(" ").toLowerCase().includes(q) || provider(id).name.toLowerCase().includes(q) || group.toLowerCase().includes(q)));
       if (!matches.length) continue;

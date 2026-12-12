@@ -73,6 +73,21 @@ const SCENARIOS = [
     en: "Write a short, lively Instagram post about ",
     ru: "Напиши короткий живой пост для Telegram-канала про " },
 ];
+// The home screen's four doors: the studio most people came for is one tap away.
+const HOME_CARDS = [
+  { id: "video", mode: "video", icon: "film", title: "Make a video", text: "Describe a scene and get a clip with sound" },
+  { id: "animate", mode: "video", icon: "spark", title: "Bring a photo to life", text: "Add a photo and it starts to move" },
+  { id: "photo", mode: "photo", icon: "gallery", title: "Create an image", text: "Pictures, avatars, posters and edits" },
+  { id: "chat", mode: "chat", icon: "chat", title: "Just ask", text: "Questions, texts, homework, advice" },
+];
+const ANIMATE_PROMPT = {
+  en: "The photo comes to life: natural movement, light wind, the camera slowly moves closer, cinematic",
+  ru: "Фото оживает: естественные движения, лёгкий ветер, камера медленно приближается, кинематографично",
+};
+// "Make a video of…", "animate this photo": requests the chat can't fulfil itself.
+const VIDEO_INTENT = /(?:сгенерир|созда|сдела|сними|смонтир|make|create|generate|render)\S*\s+(?:\S+\s+){0,3}?(?:видео|ролик|клип|video|clip)|оживи|анимируй|\banimate\b|bring .{0,30}to life/i;
+// …but not "a description for a video", "how to edit a video".
+const NOT_VIDEO_INTENT = /(?:для|под|к|for|about)\s+(?:\S+\s+)?(?:видео|ролик|клип|video|clip)|монтаж|описани|сценари|как\s+(?:сделать|снять|создать|смонтировать)|how (?:do i |to )|script|caption|description/i;
 const EXPANDED_KEY = "veora_open_folders";
 const CHATS_CACHE_KEY = "veora_chats_cache";
 
@@ -128,13 +143,22 @@ export function renderApp(root, logout) {
 
   // ---------- layout ----------
   const chatList = h("nav", { class: "chat-list", "aria-label": "Chats" });
+  // In a studio the sidebar lists that studio's work instead of the chats (filled once the studios exist).
+  let studioLists = null;
+  const newBtnLabel = h("span", {}, "New chat");
+  const newBtn = h("button", { class: "btn new-chat", type: "button", onclick: () => {
+    const cfg = studioLists?.[modeOf(state.model)];
+    if (!cfg) { newChat(); return; }
+    toggleSidebar(false);
+    cfg.studio.setPrompt("");
+  } }, icon("plus"), newBtnLabel);
   const profileBtn = h("button", { class: "profile-btn", type: "button", onclick: () => openProfile(state, { logout, onChange: loadProfile }) });
   const sidebar = h("aside", { class: "sidebar" },
     h("div", { class: "sidebar-top" },
       h("div", { class: "brand small" }, h("img", { src: "logo.png", alt: "", width: "28", height: "28" }), h("span", {}, "Veora")),
       h("button", { class: "icon-btn only-desktop", type: "button", "aria-label": "Close sidebar", title: "Close sidebar (⌘⇧S)", onclick: () => sidebarCtl.collapse() }, icon("sidebar")),
       h("button", { class: "icon-btn only-mobile", type: "button", "aria-label": "Close menu", onclick: () => toggleSidebar(false) }, icon("close"))),
-    h("button", { class: "btn new-chat", type: "button", onclick: newChat }, icon("plus"), "New chat"),
+    newBtn,
     h("button", { class: "sidebar-link", type: "button", onclick: () => { toggleSidebar(false); openGallery({ onOpenChat: openChat }); } }, icon("gallery"), "Gallery"),
     chatList,
     profileBtn,
@@ -152,6 +176,7 @@ export function renderApp(root, logout) {
     && !(VIDEO_MODELS.has(id) && hasVideoCredits());
   const picker = createModelPicker({
     value: state.model,
+    chatOnly: true,
     onSelect: onModelChange,
     isLocked: isLockedModel,
     onLocked: () => {
@@ -362,21 +387,29 @@ export function renderApp(root, logout) {
   // Video models get the video studio (settings, frames, gallery of clips).
   const videoStudio = createVideoStudio({
     onSelectModel: async (id) => { await onModelChange(id); picker.setValue(id); },
+    onItems: () => onStudioItems("video"),
     onChange: () => loadProfile(),
     getProfile: () => state.profile,
   });
   // Music models get the music studio (Lyria): prompt, genre, vocals, tracks.
   const musicStudio = createMusicStudio({
     onSelectModel: async (id) => { await onModelChange(id); picker.setValue(id); },
+    onItems: () => onStudioItems("music"),
     onChange: () => loadProfile(),
     getProfile: () => state.profile,
   });
   // Image models get the photo studio: references, ratio, quality, variants, gallery.
   const photoStudio = createPhotoStudio({
     onSelectModel: async (id) => { await onModelChange(id); picker.setValue(id); },
+    onItems: () => onStudioItems("photo"),
     onChange: () => loadProfile(),
     getProfile: () => state.profile,
   });
+  studioLists = {
+    video: { studio: videoStudio, title: "My videos", empty: "Your videos will appear here", newLabel: "New video", icon: "film" },
+    photo: { studio: photoStudio, title: "My images", empty: "Your images will appear here", newLabel: "New image", icon: "gallery" },
+    music: { studio: musicStudio, title: "My tracks", empty: "Your tracks will appear here", newLabel: "New track", icon: "music" },
+  };
   const chatView = h("div", { class: "chat-view" }, scroller, h("div", { class: "composer-wrap" }, composer, quota));
   const main = h("main", { class: "main" }, header, modeBar, chatView, studio.el, videoStudio.el, musicStudio.el, photoStudio.el);
   // Shown only if the first load takes longer than a moment, so fast loads don't flash.
@@ -450,7 +483,48 @@ export function renderApp(root, logout) {
       assistant(["88%", "74%"]));
   }
 
+  // The studio's list redraws when its gallery changes, only while that studio is open.
+  function onStudioItems(mode) {
+    if (studioLists && modeOf(state.model) === mode) renderChats();
+  }
+
+  function renderStudioList(mode) {
+    const cfg = studioLists[mode];
+    const items = cfg.studio.items();
+    const rows = !cfg.studio.loaded()
+      ? ["70%", "54%", "82%", "60%"].map((w) => h("div", { class: "skel-row" }, skel(w)))
+      : items.length ? items.map((it) => studioItem(mode, it))
+      : h("p", { class: "empty-list" }, cfg.empty);
+    chatList.replaceChildren(h("div", { class: "side-section studio-list" },
+      h("div", { class: "side-head" }, h("span", {}, cfg.title), items.length > 0 && h("span", { class: "side-count" }, String(items.length))),
+      rows));
+  }
+
+  function studioItem(mode, it) {
+    const cfg = studioLists[mode];
+    const working = it.status === "pending" || it.status === "processing";
+    const failed = !working && it.status !== "completed";
+    const title = (it.prompt || "").replace(/\s*Genre: [^.]+\.|\s*Mood: [^.]+\./g, "").trim() || "Untitled";
+    const thumb = mode === "photo" && !working && it.urls?.[0];
+    const meta = working ? "Generating…" : failed ? "Didn't work out"
+      : mode === "video" ? [it.duration && `${it.duration}s`, it.aspect_ratio].filter(Boolean).join(" · ")
+      : mode === "photo" ? [it.urls?.length > 1 && `×${it.urls.length}`, it.aspect_ratio].filter(Boolean).join(" · ")
+      : it.instrumental ? "Instrumental" : "With vocals";
+    return h("button", {
+      class: `studio-item${failed ? " failed" : ""}${working ? " working" : ""}`, type: "button", title,
+      onclick: () => { toggleSidebar(false); cfg.studio.open(it.id); },
+    },
+      h("span", { class: `studio-thumb ${mode}`, "aria-hidden": "true" },
+        thumb ? h("img", { src: thumb, alt: "", loading: "lazy" })
+          : working ? h("span", { class: "spinner" }) : icon(failed ? "alert" : cfg.icon)),
+      h("span", { class: "studio-item-text" },
+        h("span", { class: "studio-item-title" }, title),
+        meta && h("small", {}, meta)));
+  }
+
   function renderChats() {
+    const studioMode = modeOf(state.model);
+    if (studioLists?.[studioMode]) { renderStudioList(studioMode); return; }
     if (state.loading.chats || state.loading.folders) {
       chatList.replaceChildren(...sidebarSkeleton());
       return;
@@ -620,10 +694,13 @@ export function renderApp(root, logout) {
     ]);
   }
 
+  // In a studio the top bar names the studio; the open chat has nothing to do with it there.
+  const STUDIO_TITLES = { video: "Video studio", photo: "Photo studio", music: "Music studio" };
   function renderTitle() {
+    const studioTitle = STUDIO_TITLES[modeOf(state.model)];
     const current = state.chats.find(([id]) => id === state.chatId);
-    title.textContent = current ? current[1] : "New chat";
-    shareBtn.hidden = !state.chatId;
+    title.textContent = studioTitle || (current ? current[1] : "New chat");
+    shareBtn.hidden = Boolean(studioTitle) || !state.chatId;
   }
 
   function renderThread() {
@@ -635,8 +712,14 @@ export function renderApp(root, logout) {
           ? h("h1", { class: "gpt-name" }, activeGpt().gpt_name)
           : h("h1", {}, `How can I help${name}?`),
         activeGpt() && h("p", { class: "gpt-welcome-note" }, "Your custom GPT is on. Its instructions apply to every message."),
-        h("p", { class: "muted" }, "Ask anything here. To make a picture, a video, a song or a voice-over, switch the mode at the top."),
-        h("button", { class: "btn link welcome-tour-link", type: "button", onclick: openWelcome }, "What can Veora do?"),
+        !activeGpt() && h("p", { class: "muted" }, "Pick what you want to make, or just type a message below."),
+        !activeGpt() && h("div", { class: "home-cards" }, HOME_CARDS.map((card, i) => h("button", {
+          class: `home-card ${card.id}`, type: "button", style: `--i:${i}`, onclick: () => openHomeCard(card),
+        },
+          h("span", { class: "home-card-icon", "aria-hidden": "true" }, icon(card.icon)),
+          h("strong", {}, card.title),
+          h("small", {}, card.text)))),
+        h("p", { class: "home-ideas-title" }, "Or start from a ready idea"),
         h("div", { class: "suggestions scenarios" }, SCENARIOS.map((item, i) => h("button", {
           class: "suggestion", type: "button", style: `--i:${i}`,
           onclick: () => tryExample(item),
@@ -668,6 +751,7 @@ export function renderApp(root, logout) {
     if (m.audio) body.push(h("div", { class: "gen-audio" }, audioCard(m.audio, { label: voiceLabel(m.model) })));
     if (m.video) body.push(h("video", { src: m.video, controls: true, playsinline: true, class: "gen-video" }));
     if (m.videoTask || m.videoPending) body.push(videoGeneratingCard(m));
+    if (m.studioHint) body.push(studioHintCard(m));
     const el = h("div", { class: `msg assistant${m.fresh ? " enter" : ""}${m.arrived ? " arrive" : ""}${m.streaming ? " streaming" : ""}` },
       h("div", { class: "avatar" }, h("img", { src: "logo.png", alt: "" })),
       h("div", { class: "msg-body" },
@@ -834,9 +918,18 @@ export function renderApp(root, logout) {
   }
 
   // Voice models open the TTS studio; the chat composer also refuses images for them.
+  let listMode = null;   // the mode the sidebar list was drawn for
   function updateMode() {
     renderWebBtn();
     renderModes();
+    const mode = modeOf(state.model);
+    newBtnLabel.textContent = studioLists?.[mode]?.newLabel || "New chat";
+    renderTitle();
+    if (mode !== listMode && (studioLists?.[mode] || studioLists?.[listMode])) {
+      listMode = mode;
+      renderChats();
+    }
+    listMode = mode;
     const voice = VOICE_MODELS.has(state.model);
     const wasVoice = main.classList.contains("tts-mode");
     main.classList.toggle("tts-mode", voice);
@@ -979,8 +1072,11 @@ export function renderApp(root, logout) {
   async function loadModel() {
     try {
       const { model_name } = await api.getModel();
-      if (model_name) state.model = confirmedModel = model_name;
-      updateMode();
+      // A mode picked while this was loading wins over the saved model.
+      if (!modelSeq) {
+        if (model_name) state.model = confirmedModel = model_name;
+        updateMode();
+      }
     } catch {
       // Needs X-API-KEY; without it we just keep the default.
     }
@@ -1373,7 +1469,7 @@ export function renderApp(root, logout) {
     const knownChats = new Set(state.chats.map(([id]) => id));
     const userMsg = { role: "user", text, images: files.map((f) => URL.createObjectURL(f)), videos: video ? [URL.createObjectURL(video)] : [], files: docs.map((f) => f.name), fresh: true };
     const reply = {
-      role: "assistant", pending: true, fresh: true,
+      role: "assistant", pending: true, fresh: true, ask: { text, files },
       pendingLabel: video ? "Watching your video"
         : VIDEO_MODELS.has(state.model) ? "Starting your video"
         : docs.length ? "Reading your files"
@@ -1417,6 +1513,8 @@ export function renderApp(root, logout) {
       if (/No premium requests|Upgrade required/.test(e?.message || "")) openOffer(state.profile, "pro");
       else if (/No video credits/.test(e?.message || "")) openOffer(state.profile, "video");
     }
+    // Asked the chat for a video: point to the studio (the server already did if Auto chose a video model).
+    if (!reply.studioHint && !reply.videoTask && !video && VIDEO_INTENT.test(text) && !NOT_VIDEO_INTENT.test(text)) reply.studioHint = "video";
     // A streamed answer is already on screen; only the others reveal their blocks.
     reply.arrived = !reply.streaming;
     reply.streaming = false;
@@ -1424,6 +1522,55 @@ export function renderApp(root, logout) {
     renderThread();
     setSending(false);
     await afterSend(knownChats);
+  }
+
+  // Videos live in the video studio: one tap takes the request (and its photo) there.
+  function studioHintCard(m) {
+    const redirect = m.studioHint === "redirect";
+    return h("div", { class: `studio-hint${redirect ? " is-redirect" : ""}` },
+      h("span", { class: "studio-hint-icon", "aria-hidden": "true" }, icon("film")),
+      h("div", { class: "studio-hint-text" },
+        h("strong", {}, redirect ? "Videos are made in the video studio" : "Want a real video?"),
+        h("span", {}, "There you choose the format (9:16 for TikTok and Reels), the length and the sound, and all your clips stay in one place.")),
+      h("button", { class: `btn ${redirect ? "primary" : ""}`, type: "button", onclick: () => openInVideoStudio(m) }, icon("film"), "Open in video studio"));
+  }
+
+  async function openInVideoStudio(m) {
+    const mode = MODES.find((x) => x.id === "video");
+    await switchMode(mode);
+    if (modeOf(state.model) !== "video") return;   // locked: the offer opened instead
+    const photo = m.ask?.files?.find((f) => isImageFile(f));
+    if (photo) await videoStudio.setStartFrame(photo);
+    videoStudio.setPrompt(m.ask?.text || "");
+  }
+
+  // ---------- home screen ----------
+  // "Bring a photo to life" asks for the photo first (the picker has to open inside the click),
+  // then the video studio opens with it as the first frame and a prompt to start from.
+  const animateInput = h("input", { type: "file", accept: "image/*,.heic,.heif", hidden: true,
+    onchange: async () => {
+      const file = animateInput.files[0];
+      animateInput.value = "";
+      if (!file) return;
+      await videoStudio.setStartFrame(file);
+      videoStudio.setPrompt(lang === "ru" ? ANIMATE_PROMPT.ru : ANIMATE_PROMPT.en);
+      toast("Photo added as the first frame. Change the text if you like and tap Generate.", "info");
+    } });
+  main.append(animateInput);
+
+  function openHomeCard(card) {
+    if (card.id === "chat") { textarea.focus(); return; }
+    const mode = MODES.find((m) => m.id === card.mode);
+    if (card.id === "animate") {
+      // A locked mode opens the offer instead; then there's no point asking for a photo.
+      if (isLockedModel(modeModel(mode))) { switchMode(mode); return; }
+      switchMode(mode);
+      animateInput.click();
+      return;
+    }
+    switchMode(mode).then(() => {
+      if (modeOf(state.model) === card.mode) studioLists[card.mode]?.studio.focus();
+    });
   }
 
   // ---------- welcome tour ----------
@@ -1518,6 +1665,7 @@ export function renderApp(root, logout) {
     if (!res || typeof res !== "object") { reply.error = "Empty response from server."; return; }
     if (res.audio) reply.audio = res.audio;
     else if (res.image) reply.image = res.image;
+    else if (res.open_studio === "video") reply.studioHint = "redirect";
     else if (res.video_task_id) {
       reply.videoTask = { task_id: res.video_task_id, message_id: res.message_id, started: Date.now() };
       pollVideo(reply);

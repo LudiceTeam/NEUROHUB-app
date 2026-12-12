@@ -335,6 +335,8 @@ const RU = {
   "The model couldn't read the picture. Save it as JPG or PNG and try again.": "Модель не смогла прочитать картинку. Сохраните её в JPG или PNG и попробуйте снова.",
   "The clip length doesn't fit the model. Use a clip of 4–10 seconds.": "Длина ролика не подходит модели. Нужен ролик от 4 до 10 секунд.",
   "The video service is busy right now. Please try again in a few minutes.": "Сервис видео сейчас перегружен. Попробуйте через пару минут.",
+  // Navigation: studio lists in the sidebar, home cards, the video-studio pointer (chat.js).
+  "My videos": "Мои видео", "My images": "Мои картинки", "My tracks": "Мои треки", "Your videos will appear here": "Здесь появятся ваши видео", "Your images will appear here": "Здесь появятся ваши картинки", "Your tracks will appear here": "Здесь появятся ваши треки", "New video": "Новое видео", "New image": "Новая картинка", "New track": "Новый трек", "Didn't work out": "Не получилось", "Describe a scene and get a clip with sound": "Опишите сцену и получите ролик со звуком", "Add a photo and it starts to move": "Добавьте фото, и оно начнёт двигаться", "Pictures, avatars, posters and edits": "Картинки, аватарки, постеры и правка фото", "Just ask": "Просто спросить", "Questions, texts, homework, advice": "Вопросы, тексты, учёба, советы", "Pick what you want to make, or just type a message below.": "Выберите, что хотите сделать, или просто напишите сообщение внизу.", "Or start from a ready idea": "Или начните с готовой идеи", "Photo added as the first frame. Change the text if you like and tap Generate.": "Фото добавлено первым кадром. Поправьте описание, если хотите, и нажмите «Создать видео».", "Videos are made in the video studio": "Видео делаются в видео-студии", "Want a real video?": "Хотите именно видео?", "There you choose the format (9:16 for TikTok and Reels), the length and the sound, and all your clips stay in one place.": "Там можно выбрать формат (9:16 для TikTok и Reels), длительность и звук, а все ролики хранятся в одном месте.", "Open in video studio": "Открыть в видео-студии",
   // Video viewer (video-viewer.js).
   "Video viewer": "Просмотр видео",
   "Previous video": "Предыдущее видео",
@@ -467,7 +469,7 @@ export function t(text) {
 const SKIP = ".md, .bubble, .chat-link > span, .tts-editor, .tts-history-text > span, .model-trigger-label, .msg-model, "
   + "pre, code, textarea, input, select, .tag-chip, .profile-meta strong, .tts-player-info strong, .clone-script p, .l-model, .l-group li, "
   + ".lang-switch, .ac-time, .dict-time, .vg-time, .folder-option > span, .devices strong, .gpt-chip > span, .gpt-name, .gpt-desc, "
-  + ".gal-caption p, .vs-card-prompt, .ms-title, .ms-lyrics-text, .ps-prompt, .l-req-row dd, .auth-legal, .plans-legal, .legal-doc, .legal-tabs, .file-chip-text, .l-rot";
+  + ".gal-caption p, .vs-card-prompt, .studio-item-title, .ms-title, .ms-lyrics-text, .ps-prompt, .l-req-row dd, .auth-legal, .plans-legal, .legal-doc, .legal-tabs, .file-chip-text, .l-rot";
 // Our own sample texts that sit inside otherwise-skipped elements.
 const UNSKIP = ".appearance-preview";
 const ATTRS = ["placeholder", "title", "aria-label"];

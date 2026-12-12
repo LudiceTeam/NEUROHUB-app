@@ -2235,9 +2235,16 @@ async def ask_text_handler(request:Request,req:AskText,user_data_jwt:dict = Depe
             user_model = "auto"
         # Web search is a perk of the top plans; Auto then picks among the cheap models it works with.
         web_search = bool(req.web_search) and has_web_search(user_data) and not req.voice_id
+        picked_by_auto = user_model == "auto"
         if user_model == "auto":
             user_model = await pick_auto_model(req.request or "", False, paid, WEB_SEARCH_MODELS if web_search else None)
         web_search = web_search and user_model in WEB_SEARCH_MODELS
+        # Auto chose a video model: videos are made in the video studio (format, length, one gallery),
+        # so the chat answers with a pointer there instead of spending video credits on chat defaults.
+        if picked_by_auto and user_model in video_generation_models:
+            if req.chat_id is None:
+                await delete_chat(user_id, chat_id)
+            return {"open_studio": "video"}
 
 
         if user_model == "auto" and req.request == None:
@@ -2644,9 +2651,16 @@ async def ask_photo_handler(request:Request,chat_id_form: Optional[str] = Form(N
         if not paid and not free_model_allowed(user_model):
             user_model = "auto"
         web_search = web_search and has_web_search(user_data)
+        picked_by_auto = user_model == "auto"
         if user_model == "auto":
             user_model = await pick_auto_model(true_request or "", True, paid, WEB_SEARCH_MODELS if web_search else None)
         web_search = web_search and user_model in WEB_SEARCH_MODELS
+        # Auto chose a video model: videos are made in the video studio (format, length, one gallery),
+        # so the chat answers with a pointer there instead of spending video credits on chat defaults.
+        if picked_by_auto and user_model in video_generation_models:
+            if chat_id_form is None:
+                await delete_chat(user_id, chat_id)
+            return {"open_studio": "video"}
 
 
 

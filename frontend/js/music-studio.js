@@ -40,7 +40,7 @@ function cover(id, extra = "") {
  * Music studio shown instead of the chat when a music model is selected.
  * onSelectModel(id) -> Promise (rejects to revert); onChange() reloads the profile after spending requests.
  */
-export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfile = () => null }) {
+export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfile = () => null, onItems = () => {} }) {
   const saved = (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; } })();
   const st = {
     models: [], maxPrompt: 1500, maxLyrics: 3000, model: null,
@@ -201,7 +201,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
         h("small", { class: "muted" }, t.cost > 1 ? `${t.cost} Pro requests were refunded.` : "Your Pro request was refunded."));
     }
 
-    return h("article", { class: `ms-track ${t.status}` },
+    return h("article", { class: `ms-track ${t.status}`, "data-id": t.id },
       h("div", { class: "ms-track-head" },
         cover(t.id, working ? "spin" : ""),
         h("div", { class: "ms-track-text" },
@@ -219,6 +219,11 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
   }
 
   function renderList() {
+    drawList();
+    onItems();
+  }
+
+  function drawList() {
     const done = st.items.filter((t) => t.status === "completed").length;
     head.replaceChildren(h("div", {}, h("h2", {}, "Music studio"),
       h("p", { class: "muted small" }, st.items.length ? `${done} ${done === 1 ? "track" : "tracks"}` : "Turn an idea into a song")));
@@ -237,6 +242,16 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
       return;
     }
     list.replaceChildren(...st.items.map(track));
+  }
+
+  // Scrolls a card into view and flashes it (the sidebar list opens items this way).
+  function reveal(id) {
+    const card = el.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: "center", behavior: "smooth" });
+    card.classList.remove("flash");
+    void card.offsetWidth;
+    card.classList.add("flash");
   }
 
   function reuse(t) {
@@ -339,5 +354,16 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
     focus() { prompt.focus(); },
     // Fills the prompt (the welcome tour's examples) and puts the cursor at its end.
     setPrompt(text) { prompt.value = text; prompt.dispatchEvent(new Event("input")); prompt.focus(); },
+    // For the sidebar list: the tracks, and opening one (scrolls to it and plays a finished track).
+    items: () => st.items,
+    loaded: () => st.loaded,
+    open(id) {
+      reveal(id);
+      const t = st.items.find((x) => x.id === id);
+      if (t?.status !== "completed") return;
+      // The player keeps one track playing at a time, so pressing its button is enough.
+      const card = el.querySelector(`[data-id="${CSS.escape(String(id))}"] .audio-card`);
+      if (card && !card.classList.contains("playing")) card.querySelector(".ac-play")?.click();
+    },
   };
 }
