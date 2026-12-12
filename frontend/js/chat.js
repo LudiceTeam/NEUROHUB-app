@@ -177,6 +177,10 @@ export function renderApp(root, logout) {
     { id: "voice", label: "Voice-over", icon: "mic", models: VOICE_MODELS },
   ];
   const modeOf = (id) => MODES.find((m) => m.models?.has(id))?.id || "chat";
+  // Model-change bookkeeping (see onModelChange).
+  let modelSeq = 0;
+  let modelQueue = Promise.resolve();
+  let confirmedModel = null;   // the last model the server accepted
   let modeModels = {};
   try { modeModels = JSON.parse(localStorage.getItem(MODE_MODELS_KEY) || "{}"); } catch { /* ignore */ }
 
@@ -201,15 +205,16 @@ export function renderApp(root, logout) {
     toggleSidebar(false);
     // The studio opens right away; the server learns about the model in the background
     // and a refusal (e.g. the plan ended) switches back.
-    const prev = state.model;
+    const prev = confirmedModel || state.model;
     state.model = id;
     picker.setValue(id);
     updateMode();
     try {
       await onModelChange(id);
     } catch {
-      state.model = prev;
-      picker.setValue(prev);
+      // Back to what the server really has, not to a studio that was only clicked through.
+      state.model = confirmedModel || prev;
+      picker.setValue(state.model);
       updateMode();
     }
   }
@@ -974,7 +979,7 @@ export function renderApp(root, logout) {
   async function loadModel() {
     try {
       const { model_name } = await api.getModel();
-      if (model_name) state.model = model_name;
+      if (model_name) state.model = confirmedModel = model_name;
       updateMode();
     } catch {
       // Needs X-API-KEY; without it we just keep the default.
@@ -986,8 +991,13 @@ export function renderApp(root, logout) {
     }
   }
 
+  // Model changes reach the server one at a time and only the latest choice counts: quick clicks
+  // through the modes collapse into one request, and a late answer for an older choice never
+  // pulls the screen back to a studio the user already left.
   async function onModelChange(id) {
-    try {
+    const seq = ++modelSeq;
+    const run = modelQueue.then(async () => {
+      if (seq !== modelSeq) return false;   // a newer choice came in while waiting: skip this one
       // Picking a regular model turns the custom GPT off.
       if (state.activeGpt) {
         await api.unselectGpt();
@@ -995,11 +1005,19 @@ export function renderApp(root, logout) {
         renderGptState();
       }
       await api.changeModel(id);
+      confirmedModel = id;
+      return true;
+    });
+    modelQueue = run.catch(() => {});
+    try {
+      const sent = await run;
+      if (!sent || seq !== modelSeq) return;
       state.model = id;
       modeModels[modeOf(id)] = id;
       try { localStorage.setItem(MODE_MODELS_KEY, JSON.stringify(modeModels)); } catch { /* ignore */ }
       updateMode();
     } catch (e) {
+      if (seq !== modelSeq) return;   // the user has already moved on; nothing to undo
       toast(errorText(e));
       if (String(e.message).includes("Upgrade required")) openPlans(state.profile);
       throw e;

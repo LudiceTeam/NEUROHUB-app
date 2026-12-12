@@ -3329,7 +3329,7 @@ class ChooseModel(BaseModel):
     model_name:str
 
 @app.post("/change_model")
-@limiter.limit("20/minute")
+@limiter.limit("60/minute")
 async def change_model_handler(request:Request,req:ChooseModel,user_data:dict = Depends(get_current_user)):
 
     try:

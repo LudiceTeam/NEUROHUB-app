@@ -273,10 +273,23 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
     renderSettings();
   }
 
-  async function loadItems() {
+  // Each open of the studio re-checks the list, but the cards are only rebuilt when something
+  // really changed: links are signed anew on every request, so a rebuild would reload every preview.
+  const itemsKey = (list) => list.map((t) => `${t.id}:${t.status}`).join("|");
+  let itemsLoading = null;
+  function loadItems(force = false) {
+    if (force === true) return fetchItems(true);
+    if (!itemsLoading) itemsLoading = fetchItems(false).finally(() => { itemsLoading = null; });
+    return itemsLoading;
+  }
+
+  async function fetchItems(force) {
+    let changed = true;
     try {
+      const fresh = (await api.musicList())?.result || [];
+      changed = force || !st.loaded || itemsKey(fresh) !== itemsKey(st.items);
       const before = new Map(st.items.map((t) => [t.id, t.status]));
-      st.items = (await api.musicList())?.result || [];
+      if (changed) st.items = fresh;
       st.loaded = true;
       const finished = st.items.filter((t) => before.get(t.id) && before.get(t.id) !== t.status && !["pending", "processing"].includes(t.status));
       if (finished.some((t) => t.status === "completed")) toast("Your track is ready", "ok");
@@ -285,7 +298,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
       st.loaded = true;
       if (e.status !== 401) toast(errorText(e));
     }
-    renderList();
+    if (changed) renderList();
     if (pending()) startPolling(); else stopPolling();
   }
 
@@ -309,7 +322,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
 
   // Track links are presigned and expire; reload once if a player fails.
   let refreshed = false;
-  list.addEventListener("media-expired", () => { if (!refreshed) { refreshed = true; loadItems(); } });
+  list.addEventListener("media-expired", () => { if (!refreshed) { refreshed = true; loadItems(true); } });
 
   renderSettings();
   renderList();

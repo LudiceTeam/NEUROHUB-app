@@ -563,11 +563,24 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     renderSettings();
   }
 
-  async function loadItems() {
+  // Each open of the studio re-checks the list, but the cards are only rebuilt when something
+  // really changed: links are signed anew on every request, so a rebuild would reload every preview.
+  const itemsKey = (list) => list.map((v) => `${v.id}:${v.status}`).join("|");
+  let itemsLoading = null;
+  function loadItems(force = false) {
+    if (force === true) return fetchItems(true);
+    if (!itemsLoading) itemsLoading = fetchItems(false).finally(() => { itemsLoading = null; });
+    return itemsLoading;
+  }
+
+  async function fetchItems(force) {
+    let changed = true;
     try {
       const res = await api.videoList();
+      const fresh = res?.result || [];
+      changed = force || !st.loaded || itemsKey(fresh) !== itemsKey(st.items);
       const before = new Map(st.items.map((v) => [v.id, v.status]));
-      st.items = res?.result || [];
+      if (changed) st.items = fresh;
       st.loaded = true;
       // A clip that just finished: refresh it in place and tell the user.
       const finished = st.items.filter((v) => before.get(v.id) && before.get(v.id) !== v.status && !["pending", "processing"].includes(v.status));
@@ -577,7 +590,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
       st.loaded = true;
       if (e.status !== 401) toast(errorText(e));
     }
-    renderGallery();
+    if (changed) renderGallery();
     if (pending()) startPolling(); else stopPolling();
   }
 
@@ -604,7 +617,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
   gallery.addEventListener("error", (e) => {
     if (mediaRefreshed || !(e.target instanceof HTMLVideoElement)) return;
     mediaRefreshed = true;
-    loadItems();
+    loadItems(true);
   }, true);
 
   renderSettings();

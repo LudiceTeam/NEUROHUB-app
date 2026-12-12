@@ -351,10 +351,23 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
     renderSettings();
   }
 
-  async function loadItems() {
+  // Each open of the studio re-checks the list, but the cards are only rebuilt when something
+  // really changed: links are signed anew on every request, so a rebuild would reload every preview.
+  const itemsKey = (list) => list.map((j) => `${j.id}:${j.status}`).join("|");
+  let itemsLoading = null;
+  function loadItems(force = false) {
+    if (force === true) return fetchItems(true);
+    if (!itemsLoading) itemsLoading = fetchItems(false).finally(() => { itemsLoading = null; });
+    return itemsLoading;
+  }
+
+  async function fetchItems(force) {
+    let changed = true;
     try {
+      const fresh = (await api.imageList())?.result || [];
+      changed = force || !st.loaded || itemsKey(fresh) !== itemsKey(st.items);
       const before = new Map(st.items.map((j) => [j.id, j.status]));
-      st.items = (await api.imageList())?.result || [];
+      if (changed) st.items = fresh;
       st.loaded = true;
       const finished = st.items.filter((j) => before.get(j.id) && before.get(j.id) !== j.status && !["pending", "processing"].includes(j.status));
       if (finished.length) onChange();
@@ -362,7 +375,7 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
       st.loaded = true;
       if (e.status !== 401) toast(errorText(e));
     }
-    renderGallery();
+    if (changed) renderGallery();
     if (pending()) startPolling(); else stopPolling();
   }
 
@@ -389,7 +402,7 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
   gallery.addEventListener("error", (e) => {
     if (refreshed || !(e.target instanceof HTMLImageElement)) return;
     refreshed = true;
-    loadItems();
+    loadItems(true);
   }, true);
 
   renderSettings();
