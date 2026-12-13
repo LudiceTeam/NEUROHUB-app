@@ -72,8 +72,6 @@ MAX_REFERRALS = 20
 MODEL_CREDITS = {
     "openai/gpt-5.4-mini": 5,
     "google/gemini-3-flash-preview": 4,
-    "qwen/qwen3-vl-30b-a3b-thinking": 4,
-    "google/gemini-2.5-flash": 3,
     "moonshotai/kimi-k2.5": 3,
     "qwen/qwen2.5-vl-72b-instruct": 3,
     "google/gemini-3.1-flash-lite-preview": 2,
@@ -97,6 +95,9 @@ WEB_SEARCH_MAX_MODEL_CREDITS = 3
 
 FREE_DEFAULT_MODEL = "openai/gpt-6-luna"
 PAID_DEFAULT_MODEL = "google/gemini-3-flash-preview"
+# Behind-the-scenes jobs: Auto's choice of model, "Improve" for prompts, the memory profile.
+# Cheap and fast; if OpenRouter retires it, change it here only.
+HELPER_MODEL = "google/gemini-3.1-flash-lite"
 
 # Attached documents (PDF, Word, text): their text goes into the prompt, so the size is capped
 # (~30k characters ≈ 8–10k tokens for all files of one message) and a message with files costs a bit more.
@@ -110,7 +111,6 @@ DOC_CREDITS = 2
 # Gemini reads ~300 tokens per second of video, so the price grows with the length.
 VIDEO_INPUT_MODELS = [
     "google/gemini-3-flash-preview",
-    "google/gemini-2.5-flash",
     "google/gemini-2.5-flash-lite",
     "google/gemini-3.1-flash-lite-preview",
     "google/gemma-4-26b-a4b-it",
@@ -214,7 +214,6 @@ models = [
 
     # ===== GOOGLE GEMINI =====
     "google/gemini-3-flash-preview",
-    "google/gemini-2.5-flash",
     "google/gemini-2.5-flash-lite",
     "google/gemini-3.1-flash-lite-preview",
 
@@ -230,7 +229,6 @@ models = [
     "qwen/qwen2.5-vl-72b-instruct",
     "qwen/qwen3-vl-8b-instruct",
     "qwen/qwen3-vl-30b-a3b-instruct",
-    "qwen/qwen3-vl-30b-a3b-thinking",
 
     # ===== META =====
     "meta-llama/llama-4-maverick",
@@ -272,7 +270,6 @@ image_generation_models = [
     "openai/gpt-image-2",
     "black-forest-labs/flux.2-pro",
     "bytedance-seed/seedream-4.5",
-    "x-ai/grok-imagine-image-quality",
     "qwen/qwen-image-3",
     "recraft/recraft-v4.1",
 ]
@@ -297,7 +294,6 @@ IMAGE_MODEL_SPECS = {
     "openai/gpt-image-2": {"name": "GPT Image 2", "note": "Photorealism and precise edits"},
     "black-forest-labs/flux.2-pro": {"name": "FLUX.2 Pro", "note": "Top-tier detail and style"},
     "bytedance-seed/seedream-4.5": {"name": "Seedream 4.5", "note": "Vivid images and posters"},
-    "x-ai/grok-imagine-image-quality": {"name": "Grok Imagine", "note": "Bold, creative images"},
     "qwen/qwen-image-3": {"name": "Qwen Image 3", "note": "Clean text and lettering"},
     "recraft/recraft-v4.1": {"name": "Recraft 4.1", "note": "Logos, icons and design"},
 }
@@ -312,7 +308,6 @@ IMAGE_ONLY_MODELS = {
     "openai/gpt-image-2",
     "black-forest-labs/flux.2-pro",
     "bytedance-seed/seedream-4.5",
-    "x-ai/grok-imagine-image-quality",
     "qwen/qwen-image-3",
     "recraft/recraft-v4.1",
 }
@@ -348,16 +343,6 @@ VIDEO_MODEL_SPECS.update({
         "resolutions": ["720p", "1080p"],
         "aspect_ratios": ["16:9", "9:16"],
         "durations": [4, 6, 8],
-        "frames": ["first_frame", "last_frame"],
-        "audio": True,
-    },
-    "kwaivgi/kling-v3.0-std": {
-        "price": {"720p": 0.126},
-        "name": "Kling 3.0",
-        "note": "Lifelike motion, animates photos of people",
-        "resolutions": ["720p"],
-        "aspect_ratios": ["16:9", "9:16", "1:1"],
-        "durations": list(range(3, 16)),
         "frames": ["first_frame", "last_frame"],
         "audio": True,
     },

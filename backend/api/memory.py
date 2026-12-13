@@ -2,6 +2,7 @@ from backend.database.messages_database.messages_core import get_chat_messages_2
 from backend.database.chats_database.chats_core import get_chats_order
 from backend.database.facts_db.facts_core import get_user_fact
 import os
+from backend.api.config import HELPER_MODEL
 from dotenv import load_dotenv
 import logging
 from openai import AsyncOpenAI
@@ -66,7 +67,7 @@ Return only the updated profile as one continuous plain-text paragraph.
 Do not use headings, bullet points, markdown, numbering, or explanations.
 """
     response = await client.chat.completions.create(
-        model="google/gemini-2.5-flash",
+        model=HELPER_MODEL,
         messages=[
             {
                 "role": "user",

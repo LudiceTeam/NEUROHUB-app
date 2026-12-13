@@ -19,7 +19,6 @@ export const MODEL_GROUPS = [
   ["Anthropic", ["anthropic/claude-opus-4.6", "anthropic/claude-sonnet-4.6"]],
   ["Google Gemini", [
     "google/gemini-3-flash-preview",
-    "google/gemini-2.5-flash",
     "google/gemini-2.5-flash-lite",
     "google/gemini-3.1-flash-lite-preview",
   ]],
@@ -35,7 +34,6 @@ export const MODEL_GROUPS = [
     "qwen/qwen2.5-vl-72b-instruct",
     "qwen/qwen3-vl-8b-instruct",
     "qwen/qwen3-vl-30b-a3b-instruct",
-    "qwen/qwen3-vl-30b-a3b-thinking",
   ]],
   ["Meta", [
     "meta-llama/llama-4-maverick",
@@ -56,7 +54,6 @@ export const MODEL_GROUPS = [
     "openai/gpt-image-2",
     "black-forest-labs/flux.2-pro",
     "bytedance-seed/seedream-4.5",
-    "x-ai/grok-imagine-image-quality",
     "qwen/qwen-image-3",
     "recraft/recraft-v4.1",
   ]],
@@ -65,7 +62,6 @@ export const MODEL_GROUPS = [
     "bytedance/seedance-2.0-fast",
     "bytedance/seedance-2.0-mini",
     "google/veo-3.1-lite",
-    "kwaivgi/kling-v3.0-std",
     "alibaba/wan-3.0",
     "x-ai/grok-imagine-video-1.5-lite",
   ]],
@@ -86,8 +82,6 @@ export const MODEL_GROUPS = [
 export const MODEL_CREDITS = {
   "openai/gpt-5.4-mini": 5,
   "google/gemini-3-flash-preview": 4,
-  "qwen/qwen3-vl-30b-a3b-thinking": 4,
-  "google/gemini-2.5-flash": 3,
   "moonshotai/kimi-k2.5": 3,
   "qwen/qwen2.5-vl-72b-instruct": 3,
   "google/gemini-3.1-flash-lite-preview": 2,
@@ -112,7 +106,7 @@ export const webSearchModel = (id) => id === "auto" || (!PREMIUM_MODELS.has(id) 
   && MODEL_GROUPS.some(([group, ids]) => !["Smart", "Image generation", "Video", "Music", "Voice"].includes(group) && ids.includes(id)));
 
 // The free plan gets every 1-credit text model; everything else is PLUS (any paid plan).
-const NON_CHAT_GROUPS = new Set(["Smart", "Image generation", "Video", "Music", "Voice"]);
+export const NON_CHAT_GROUPS = new Set(["Smart", "Image generation", "Video", "Music", "Voice"]);
 export const FREE_MODELS = new Set(MODEL_GROUPS
   .filter(([group]) => !NON_CHAT_GROUPS.has(group))
   .flatMap(([, ids]) => ids)

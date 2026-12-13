@@ -1,6 +1,8 @@
 import { api } from "./api.js";
 import { createModelPicker, modelLabel, VOICE_MODELS, IMAGE_MODELS, VIDEO_MODELS, MUSIC_MODELS } from "./model-picker.js";
-import { FREE_MODELS, PREMIUM_MODELS, WEB_SEARCH_PLANS, webSearchModel } from "./config.js";
+import { FREE_MODELS, PREMIUM_MODELS, WEB_SEARCH_PLANS, webSearchModel, MODEL_GROUPS, NON_CHAT_GROUPS } from "./config.js";
+// Chat models that still exist: a model saved in the browser may have been retired since.
+const CHAT_MODELS = new Set(MODEL_GROUPS.filter(([g]) => !NON_CHAT_GROUPS.has(g)).flatMap(([, ids]) => ids));
 import { h, icon, toast, errorText, markdown, modal, promptModal, confirmModal } from "./dom.js";
 import { openProfile } from "./profile.js";
 import { streakInfo, BONUS_DAYS } from "./streak.js";
@@ -211,7 +213,7 @@ export function renderApp(root, logout) {
 
   // The model a mode opens with: the last one used there, else the first one this plan can use.
   function modeModel(mode) {
-    if (mode.id === "chat") return modeModels.chat || "auto";
+    if (mode.id === "chat") return CHAT_MODELS.has(modeModels.chat) ? modeModels.chat : "auto";
     const all = [...mode.models];
     const last = modeModels[mode.id];
     if (all.includes(last) && !isLockedModel(last)) return last;

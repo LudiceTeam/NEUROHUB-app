@@ -45,7 +45,7 @@ const FAQ = [
 // Logo strip under the hero (icons/models/*.svg, drawn in the text color).
 const LABS = [
   ["openai", "OpenAI"], ["claude", "Anthropic"], ["gemini", "Google"], ["meta", "Meta"], ["mistral", "Mistral"],
-  ["xai", "xAI"], ["qwen", "Qwen"], ["bytedance", "ByteDance"], ["kimi", "Moonshot"], ["kling", "Kling"],
+  ["xai", "xAI"], ["qwen", "Qwen"], ["bytedance", "ByteDance"], ["kimi", "Moonshot"],
 ];
 
 // Models the hero headline cycles through: "Ask GPT", "Ask Claude"…
