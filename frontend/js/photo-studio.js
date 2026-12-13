@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
 import { lang } from "./i18n.js";
-import { mark } from "./model-picker.js";
+import { mark, foldModels } from "./model-picker.js";
 import { openOffer } from "./billing.js";
 import { offerInstall } from "./pwa.js";
 import { improveButton } from "./prompt-improve.js";
@@ -150,14 +150,14 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
       refsField(),
       h("div", { class: "vs-field" },
         h("div", { class: "vs-field-head" }, h("span", {}, "Model")),
-        m ? h("div", { class: "vs-models ps-models", role: "radiogroup", "aria-label": "Model" }, st.models.map((x) => {
+        m ? foldModels(h("div", { class: "vs-models ps-models", role: "radiogroup", "aria-label": "Model" }, st.models.map((x) => {
           const selected = x.id === m.id;
           return h("button", {
             class: `vs-model${selected ? " selected" : ""}`, type: "button", role: "radio", "aria-checked": String(selected),
             onclick: () => pickModel(x.id),
           }, mark(x.id, "sm"), h("span", { class: "vs-model-text" }, h("strong", {}, x.name), h("small", {}, x.note)),
           selected && h("span", { class: "vs-check" }, icon("check")));
-        })) : h("span", { class: "skel" })),
+        })), "photo") : h("span", { class: "skel" })),
       chips("Aspect ratio", st.ratios, st.ratio, (v) => { st.ratio = v; save(); renderSettings(); }, aspectIcon),
       chips("Quality", Object.keys(st.resolutions), st.resolution, (v) => { st.resolution = v; save(); renderSettings(); },
         (v) => h("span", {}, v === "1K" ? "Standard" : "High", h("small", { class: "ps-chip-sub" }, v))),

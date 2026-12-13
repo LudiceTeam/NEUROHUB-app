@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
 import { openVideoViewer } from "./video-viewer.js";
-import { mark } from "./model-picker.js";
+import { mark, foldModels } from "./model-picker.js";
 import { openOffer } from "./billing.js";
 import { improveButton } from "./prompt-improve.js";
 import { VIDEO_ACCEPT, isVideoFile, isAnyVideoFile, videoSeconds } from "./files.js";
@@ -80,7 +80,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     creditUsd: 0.75,
     model: null,
     duration: saved.duration ?? 8,
-    aspect: saved.aspect ?? "16:9",
+    aspect: saved.aspect ?? "9:16",   // most clips go to TikTok, Reels and Shorts
     resolution: saved.resolution ?? "720p",
     audio: saved.audio ?? true,
     seed: "",
@@ -301,7 +301,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
           h("div", { class: "vs-field-head" }, h("span", {}, "Pictures"), h("small", {}, "Optional")),
           h("div", { class: "vs-frames" }, frameSlot("first_frame", "Picture"), frameSlot("last_frame", "Picture")),
           h("p", { class: "vs-hint" }, "E.g. a monkey, a cat or a cartoon hero that should be in the video. Then write what to do in the prompt."),
-          h("p", { class: "vs-hint" }, FRAME_RULES)));
+          h("p", { class: "vs-hint rules" }, FRAME_RULES)));
       renderFooter();
       return;
     }
@@ -314,11 +314,11 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
           m.frames.includes("first_frame") && frameSlot("first_frame", "Start frame"),
           m.frames.includes("last_frame") && frameSlot("last_frame", "End frame")),
         h("p", { class: "vs-hint" }, "Add a photo to animate it. With an end frame the clip moves from one image to the other."),
-        h("p", { class: "vs-hint" }, FRAME_RULES)),
+        h("p", { class: "vs-hint rules" }, FRAME_RULES)),
 
       h("div", { class: "vs-field" },
         h("div", { class: "vs-field-head" }, h("span", {}, "Model")),
-        h("div", { class: "vs-models", role: "radiogroup", "aria-label": "Model" }, st.models.map((x) => {
+        foldModels(h("div", { class: "vs-models", role: "radiogroup", "aria-label": "Model" }, st.models.map((x) => {
           const selected = x.id === m.id;
           return h("button", {
             class: `vs-model${selected ? " selected" : ""}`, type: "button", role: "radio", "aria-checked": String(selected),
@@ -327,7 +327,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
           // Price hint: credits for an 8-second clip (or the closest length) at the model's lowest resolution.
           h("span", { class: "ms-model-cost" }, `${videoCost(x, x.durations.reduce((a, b) => (Math.abs(b - 8) < Math.abs(a - 8) ? b : a)), x.resolutions[0], st.creditUsd)} cr`),
           selected && h("span", { class: "vs-check" }, icon("check")));
-        }))),
+        })), "video")),
 
       chipGroup("Aspect ratio", m.aspect_ratios, st.aspect, (v) => { st.aspect = v; saveSettings(); renderSettings(); }, aspectIcon),
       chipGroup("Resolution", m.resolutions, st.resolution, (v) => { st.resolution = v; saveSettings(); renderSettings(); }),

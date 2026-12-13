@@ -406,3 +406,29 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
     setGpts(list, active) { gpts = list; activeGpt = active; renderTrigger(); if (open) renderList(); },
   };
 }
+
+// Studios on phones: the model list shows only the chosen model until "All models" opens it,
+// and picking one folds it again. On wider screens the whole list is always shown (CSS).
+const openModelLists = new Set();
+export function foldModels(list, key) {
+  const count = list.children.length;
+  if (count < 2) return list;
+  const open = openModelLists.has(key);
+  list.classList.add("foldable");
+  list.classList.toggle("open", open);
+  // Capture runs before the option's own click re-renders the settings.
+  list.addEventListener("click", (e) => { if (e.target.closest(".vs-model")) openModelLists.delete(key); }, true);
+  const toggle = h("button", {
+    class: "vs-models-toggle", type: "button", "aria-expanded": String(open),
+    onclick: () => {
+      const now = !list.classList.contains("open");
+      if (now) openModelLists.add(key); else openModelLists.delete(key);
+      list.classList.toggle("open", now);
+      toggle.setAttribute("aria-expanded", String(now));
+      label.textContent = now ? "Hide models" : `All models · ${count}`;
+    },
+  });
+  const label = h("span", {}, open ? "Hide models" : `All models · ${count}`);
+  toggle.append(label, icon("chevronDown"));
+  return [list, toggle];
+}

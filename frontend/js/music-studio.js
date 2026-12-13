@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
-import { mark } from "./model-picker.js";
+import { mark, foldModels } from "./model-picker.js";
 import { openOffer } from "./billing.js";
 import { improveButton } from "./prompt-improve.js";
 import { audioCard } from "./audio-card.js";
@@ -114,7 +114,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
 
       h("div", { class: "vs-field" },
         h("div", { class: "vs-field-head" }, h("span", {}, "Model")),
-        m ? h("div", { class: "vs-models", role: "radiogroup", "aria-label": "Model" }, st.models.map((x) => {
+        m ? foldModels(h("div", { class: "vs-models", role: "radiogroup", "aria-label": "Model" }, st.models.map((x) => {
           const selected = x.id === m.id;
           return h("button", {
             class: `vs-model${selected ? " selected" : ""}`, type: "button", role: "radio", "aria-checked": String(selected),
@@ -122,7 +122,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
           }, mark(x.id, "sm"), h("span", { class: "vs-model-text" }, h("strong", {}, x.name), h("small", {}, x.note)),
           h("span", { class: "ms-model-cost" }, `${x.cost} Pro request${x.cost === 1 ? "" : "s"}`),
           selected && h("span", { class: "vs-check" }, icon("check")));
-        })) : h("span", { class: "skel" })),
+        })), "music") : h("span", { class: "skel" })),
     ].filter(Boolean));
     renderFooter();
   }

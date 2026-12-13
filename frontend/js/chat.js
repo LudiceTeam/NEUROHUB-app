@@ -258,6 +258,7 @@ export function renderApp(root, logout) {
   }
 
   const title = h("div", { class: "chat-title" });
+  const topNewBtn = h("button", { class: "icon-btn only-mobile top-new", type: "button", "aria-label": "New chat", title: "New chat", onclick: () => newBtn.click() }, icon("edit"));
   const shareBtn = h("button", {
     class: "icon-btn share-btn", type: "button", "aria-label": "Share chat", title: "Share chat", hidden: true,
     onclick: () => state.chatId && shareChatModal(state.chatId),
@@ -268,7 +269,9 @@ export function renderApp(root, logout) {
     h("button", { class: "icon-btn when-collapsed", type: "button", "aria-label": "New chat", title: "New chat", onclick: newChat }, icon("plus")),
     title,
     shareBtn,
-    picker.el);
+    picker.el,
+    // Phones: a new chat (or a fresh prompt in a studio) is one tap away, top right, like ChatGPT.
+    topNewBtn);
 
   const thread = h("div", { class: "thread", "aria-live": "polite" });
   // Images open in the fullscreen viewer (with every image of the chat) instead of a new tab.
@@ -924,6 +927,8 @@ export function renderApp(root, logout) {
     renderModes();
     const mode = modeOf(state.model);
     newBtnLabel.textContent = studioLists?.[mode]?.newLabel || "New chat";
+    topNewBtn.setAttribute("aria-label", newBtnLabel.textContent);
+    topNewBtn.title = newBtnLabel.textContent;
     renderTitle();
     if (mode !== listMode && (studioLists?.[mode] || studioLists?.[listMode])) {
       listMode = mode;
