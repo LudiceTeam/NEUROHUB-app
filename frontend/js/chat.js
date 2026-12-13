@@ -87,7 +87,7 @@ const ANIMATE_PROMPT = {
 // "Make a video of…", "animate this photo": requests the chat can't fulfil itself.
 const VIDEO_INTENT = /(?:сгенерир|созда|сдела|сними|смонтир|make|create|generate|render)\S*\s+(?:\S+\s+){0,3}?(?:видео|ролик|клип|video|clip)|оживи|анимируй|\banimate\b|bring .{0,30}to life/i;
 // …but not "a description for a video", "how to edit a video".
-const NOT_VIDEO_INTENT = /(?:для|под|к|for|about)\s+(?:\S+\s+)?(?:видео|ролик|клип|video|clip)|монтаж|описани|сценари|как\s+(?:сделать|снять|создать|смонтировать)|how (?:do i |to )|script|caption|description/i;
+const NOT_VIDEO_INTENT = /(?:^|\s)(?:для|под|к|for|about)\s+(?:\S+\s+)?(?:видео|ролик|клип|video|clip)|монтаж|описани|сценари|как\s+(?:сделать|снять|создать|смонтировать)|how (?:do i |to )|script|caption|description/i;
 const EXPANDED_KEY = "veora_open_folders";
 const CHATS_CACHE_KEY = "veora_chats_cache";
 
@@ -284,6 +284,15 @@ export function renderApp(root, logout) {
     openLightbox(all.map((el) => ({ src: el.currentSrc || el.src, alt: el.alt })), all.indexOf(img));
   });
   const scroller = h("div", { class: "scroller" }, thread);
+  // Phones: reading down the chat hides the mode bar for more room; scrolling up brings it back.
+  let lastScroll = 0;
+  scroller.addEventListener("scroll", () => {
+    const y = scroller.scrollTop;
+    const delta = y - lastScroll;
+    if (Math.abs(delta) < 8) return;
+    lastScroll = y;
+    main.classList.toggle("bar-hidden", delta > 0 && y > 80 && state.messages.length > 0);
+  }, { passive: true });
 
   // File links are presigned and expire after a few hours. When one fails in a chat that has been
   // open for a while, re-read the chat once to get fresh links (once per chat, so files that are
@@ -385,25 +394,25 @@ export function renderApp(root, logout) {
   // Voice models get a text-to-speech studio instead of the chat thread.
   const studio = createTtsStudio({
     onGenerate: generateSpeech,
-    onSelectModel: async (id) => { await onModelChange(id); picker.setValue(id); },
+    onSelectModel: (id) => onModelChange(id),
   });
   // Video models get the video studio (settings, frames, gallery of clips).
   const videoStudio = createVideoStudio({
-    onSelectModel: async (id) => { await onModelChange(id); picker.setValue(id); },
+    onSelectModel: (id) => onModelChange(id),
     onItems: () => onStudioItems("video"),
     onChange: () => loadProfile(),
     getProfile: () => state.profile,
   });
   // Music models get the music studio (Lyria): prompt, genre, vocals, tracks.
   const musicStudio = createMusicStudio({
-    onSelectModel: async (id) => { await onModelChange(id); picker.setValue(id); },
+    onSelectModel: (id) => onModelChange(id),
     onItems: () => onStudioItems("music"),
     onChange: () => loadProfile(),
     getProfile: () => state.profile,
   });
   // Image models get the photo studio: references, ratio, quality, variants, gallery.
   const photoStudio = createPhotoStudio({
-    onSelectModel: async (id) => { await onModelChange(id); picker.setValue(id); },
+    onSelectModel: (id) => onModelChange(id),
     onItems: () => onStudioItems("photo"),
     onChange: () => loadProfile(),
     getProfile: () => state.profile,
@@ -427,6 +436,15 @@ export function renderApp(root, logout) {
   const shell = h("div", { class: "shell" }, sidebar, scrim, main, splash);
   root.replaceChildren(shell);
   const sidebarCtl = setupSidebar(shell);
+
+  // Phones: the model is chosen right in the message box (like the Claude app), not in the top bar.
+  const phone = matchMedia("(max-width: 640px)");
+  function placePicker() {
+    if (phone.matches) webBtn.after(picker.el);
+    else shareBtn.after(picker.el);
+  }
+  placePicker();
+  phone.addEventListener("change", placePicker);
 
   // Drag & drop photos and documents anywhere on the chat.
   main.addEventListener("dragover", (e) => {
@@ -698,7 +716,7 @@ export function renderApp(root, logout) {
   }
 
   // In a studio the top bar names the studio; the open chat has nothing to do with it there.
-  const STUDIO_TITLES = { video: "Video studio", photo: "Photo studio", music: "Music studio" };
+  const STUDIO_TITLES = { video: "Video studio", photo: "Photo studio", music: "Music studio", voice: "Voice-over" };
   function renderTitle() {
     const studioTitle = STUDIO_TITLES[modeOf(state.model)];
     const current = state.chats.find(([id]) => id === state.chatId);
@@ -707,6 +725,7 @@ export function renderApp(root, logout) {
   }
 
   function renderThread() {
+    if (!state.messages.length) main.classList.remove("bar-hidden");
     if (!state.messages.length) {
       const name = state.profile?.Name ? `, ${state.profile.Name}` : "";
       thread.replaceChildren(h("div", { class: "welcome" },
@@ -891,7 +910,7 @@ export function renderApp(root, logout) {
     profileBtn.replaceChildren(
       pic ? h("img", { class: "avatar-img", src: pic, alt: "", onerror: refreshAvatar }) : h("span", { class: "avatar-img initials" }, (p.Name || "?").slice(0, 1).toUpperCase()),
       h("span", { class: "profile-meta" }, h("strong", {}, p.Name || "Account"), h("small", {}, planName(p))),
-      streakBadge());
+      streakBadge() || "");
   }
 
   // Flame + N next to the account; a dot means a lost streak can be restored.
@@ -926,6 +945,7 @@ export function renderApp(root, logout) {
     renderWebBtn();
     renderModes();
     const mode = modeOf(state.model);
+    main.classList.remove("bar-hidden");   // a studio always shows the modes
     newBtnLabel.textContent = studioLists?.[mode]?.newLabel || "New chat";
     topNewBtn.setAttribute("aria-label", newBtnLabel.textContent);
     topNewBtn.title = newBtnLabel.textContent;
@@ -1029,7 +1049,7 @@ export function renderApp(root, logout) {
     }
     // A free account still set to a PLUS model (e.g. after the plan ended) goes back to Auto.
     if (isLockedModel(state.model)) {
-      onModelChange("auto").then(() => picker.setValue("auto")).catch(() => {});
+      onModelChange("auto").catch(() => {});
     }
     if (state.profile) {
       const perks = hasPerks(state.profile);
@@ -1088,7 +1108,7 @@ export function renderApp(root, logout) {
     picker.setValue(state.model);
     picker.el.classList.remove("is-loading");
     if (isLockedModel(state.model)) {
-      onModelChange("auto").then(() => picker.setValue("auto")).catch(() => {});
+      onModelChange("auto").catch(() => {});
     }
   }
 
@@ -1114,6 +1134,7 @@ export function renderApp(root, logout) {
       const sent = await run;
       if (!sent || seq !== modelSeq) return;
       state.model = id;
+      picker.setValue(id);
       modeModels[modeOf(id)] = id;
       try { localStorage.setItem(MODE_MODELS_KEY, JSON.stringify(modeModels)); } catch { /* ignore */ }
       updateMode();

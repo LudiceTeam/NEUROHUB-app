@@ -417,7 +417,17 @@ export function foldModels(list, key) {
   list.classList.add("foldable");
   list.classList.toggle("open", open);
   // Capture runs before the option's own click re-renders the settings.
-  list.addEventListener("click", (e) => { if (e.target.closest(".vs-model")) openModelLists.delete(key); }, true);
+  list.addEventListener("click", (e) => {
+    const option = e.target.closest(".vs-model");
+    if (!option) return;
+    // Folded on a phone: tapping the chosen model opens the list instead of re-picking it.
+    if (!list.classList.contains("open") && option.classList.contains("selected") && getComputedStyle(toggle).display !== "none") {
+      e.stopPropagation();
+      toggle.click();
+      return;
+    }
+    openModelLists.delete(key);
+  }, true);
   const toggle = h("button", {
     class: "vs-models-toggle", type: "button", "aria-expanded": String(open),
     onclick: () => {
@@ -425,10 +435,10 @@ export function foldModels(list, key) {
       if (now) openModelLists.add(key); else openModelLists.delete(key);
       list.classList.toggle("open", now);
       toggle.setAttribute("aria-expanded", String(now));
-      label.textContent = now ? "Hide models" : `All models · ${count}`;
+      label.textContent = now ? "Hide models" : "Change model";
     },
   });
-  const label = h("span", {}, open ? "Hide models" : `All models · ${count}`);
+  const label = h("span", {}, open ? "Hide models" : "Change model");
   toggle.append(label, icon("chevronDown"));
   return [list, toggle];
 }

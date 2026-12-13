@@ -166,8 +166,8 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
         h("h3", { class: "gal-day" }, label),
         h("div", { class: "gal-grid" }, xs.filter((x) => x.kind !== "audio").map((x) => tile(x, images, videos))),
         xs.some((x) => x.kind === "audio") && h("div", { class: "gal-audio-list" }, xs.filter((x) => x.kind === "audio").map((x) => tile(x, images, videos))))),
-      st.more && h("div", { class: "gal-more" },
-        h("button", { class: "btn", type: "button", disabled: st.loading, onclick: () => load(false) }, st.loading ? "Loading…" : "Load more")));
+      st.more ? h("div", { class: "gal-more" },
+        h("button", { class: "btn", type: "button", disabled: st.loading, onclick: () => load(false) }, st.loading ? "Loading…" : "Load more")) : "");
   }
 
   async function load(reset) {
