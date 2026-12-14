@@ -1,7 +1,7 @@
 import { MODEL_GROUPS } from "./config.js";
 import { languageSwitch } from "./i18n.js";
 import { SELLER as S, CONTACT_EMAIL } from "./legal.js";
-import { PLANS, FREE_PLAN, planFeatures, rubles } from "./plans.js";
+import { PLANS, PACKS, FREE_PLAN, planFeatures, rubles } from "./plans.js";
 
 // Seller details required for payments (YooKassa) and consumer law (data lives in legal.js).
 const SELLER = [
@@ -33,6 +33,7 @@ const FEATURES = [
 ];
 
 const FAQ = [
+  ["Can I pay without a subscription?", "Yes. Buy a video pack — 1, 5, 15 or 30 videos — or 5 Pro requests. It's a one-time payment with no automatic charges, works on any plan (the free one too), and nothing expires. The bigger the video pack, the cheaper each video: from 149 ₽ down to 93 ₽."],
   ["Is there a free plan?", "Yes. Every account gets 25 credits a day with fast models like GPT-6 Luna, Llama 4, Gemma and Mistral, plus a free Pro request every day for a top model, an image, a voice or music, and one free video. Any paid plan unlocks all 30+ models, images, video and voice."],
   ["What are credits?", "Your daily allowance. Fast models cost 1 credit per message; stronger ones cost a little more — for example Gemini 3 Flash 4 and GPT-5.4 mini 5. The cost is shown next to every model."],
   ["What is a Pro request?", "Top-tier models like Claude Opus and Sonnet, GPT-4o and Mistral Large — plus image and voice generation — use monthly Pro requests. Videos have their own monthly credits."],
@@ -216,6 +217,7 @@ export function renderLanding(root, { onLogin, onSignup }) {
             </article>`).join("")}
         </div>
         <p class="l-plans-more reveal">Prices in rubles for 30 days. Cancel anytime.</p>
+        ${packsBlock()}
       </section>
 
       <section class="l-section" id="faq">
@@ -331,4 +333,31 @@ function pretty(id) {
     .replace(/-/g, " ")
     .replace(/\b(gpt|glm|vl|it|ui|tts)\b/gi, (w) => w.toUpperCase())
     .replace(/\b([a-z])/g, (c) => c.toUpperCase());
+}
+
+// Pay once, no subscription: video packs (the more videos, the cheaper each) and the Pro pack.
+function packsBlock() {
+  const videos = PACKS.filter((p) => p.video);
+  const base = videos.find((p) => p.video === 1)?.rub || videos[0].rub / videos[0].video;
+  const card = (p) => {
+    const each = Math.round(p.rub / (p.video || 1));
+    const saving = p.video ? Math.round((1 - each / base) * 100) : 0;
+    const title = p.video ? (p.video === 1 ? "1 video" : `${p.video} videos`) : `${p.premium} Pro requests`;
+    const note = p.video ? (p.video === 1 ? "To try it out" : `${rubles(each)} per video`) : "Images, songs, top models";
+    return `
+      <button class="l-pack${p.popular ? " popular" : ""}" type="button" data-action="signup">
+        ${p.popular ? '<span class="l-pack-tag">Popular</span>' : ""}
+        <span class="l-pack-title">${title}</span>
+        <strong class="l-pack-price">${rubles(p.rub)}</strong>
+        <span class="l-pack-note">${note}${saving >= 5 ? ` <em>−${saving}%</em>` : ""}</span>
+      </button>`;
+  };
+  return `
+        <div class="l-packs reveal">
+          <div class="l-packs-head">
+            <h3>No subscription? Buy videos in packs</h3>
+            <p>Pay once, no automatic charges, nothing expires. The bigger the pack, the cheaper each video.</p>
+          </div>
+          <div class="l-packs-grid">${[...videos, ...PACKS.filter((p) => !p.video)].map(card).join("")}</div>
+        </div>`;
 }

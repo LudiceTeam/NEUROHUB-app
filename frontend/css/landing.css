@@ -262,6 +262,36 @@ html.landing-mode #app { height: auto; }
 .l-plan li::before { content: ""; position: absolute; left: 0; top: 4px; width: 14px; height: 14px; background: var(--l-accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27black%27 stroke-width=%272.4%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M5 13l4 4L19 7%27/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27black%27 stroke-width=%272.4%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M5 13l4 4L19 7%27/%3E%3C/svg%3E") center / contain no-repeat; }
 .l-plans-more { margin-top: 28px; color: var(--l-dim); font-size: 14px; text-align: center; }
 
+/* packs: pay once, no subscription */
+.l-packs { margin-top: 48px; padding: 28px 24px; border: 1px solid var(--l-border); border-radius: 18px; background: var(--l-surface); }
+.l-packs-head { margin-bottom: 20px; }
+.l-packs-head h3 { font: 600 22px/1.2 var(--display); letter-spacing: -.02em; margin-bottom: 6px; }
+.l-packs-head p { color: var(--l-muted); font-size: 14.5px; }
+.l-packs-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.l-pack {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 18px 16px;
+  border: 1px solid var(--l-border); border-radius: 14px; background: var(--l-bg); color: var(--l-text);
+  font: inherit; text-align: left; cursor: pointer; transition: border-color .2s, box-shadow .2s, translate .2s;
+}
+.l-pack:hover { border-color: var(--l-border-strong); box-shadow: var(--l-shadow); translate: 0 -2px; }
+.l-pack.popular { border: 1.5px solid var(--l-accent); background: var(--l-accent-soft); }
+.l-pack-tag { position: absolute; top: 12px; right: 12px; padding: 2px 8px; border-radius: 999px; background: var(--l-accent); color: #fff; font-size: 11px; font-weight: 600; }
+.l-pack-title { font-size: 15px; font-weight: 600; }
+.l-pack-price { font: 600 26px/1.1 var(--display); letter-spacing: -.03em; white-space: nowrap; }
+.l-pack-note { color: var(--l-muted); font-size: 13px; }
+.l-pack-note em { font-style: normal; font-weight: 600; color: #15803d; margin-left: 4px; }
+@media (max-width: 1000px) { .l-packs-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 560px) {
+  .l-packs { padding: 22px 16px; }
+  .l-packs-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .l-pack { padding: 14px 12px; }
+  .l-pack-price { font-size: 22px; }
+  /* No room for a corner badge: it goes above the title. */
+  .l-pack-tag { position: static; order: -1; margin-bottom: 2px; }
+  /* The odd one out (the Pro pack) takes the whole last row. */
+  .l-pack:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
 /* faq: a plain divided list */
 .l-faq { display: flex; flex-direction: column; max-width: 820px; border-top: 1px solid var(--l-border); }
 .l-faq details { border-bottom: 1px solid var(--l-border); }
