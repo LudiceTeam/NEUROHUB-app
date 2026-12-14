@@ -2,7 +2,8 @@ import { api } from "./api.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
 import { openVideoViewer } from "./video-viewer.js";
 import { mark, foldModels } from "./model-picker.js";
-import { openOffer } from "./billing.js";
+import { openOffer, buyPackById } from "./billing.js";
+import { PACKS, rubles, countdownText, startCountdowns } from "./plans.js";
 import { improveButton } from "./prompt-improve.js";
 import { VIDEO_ACCEPT, isVideoFile, isAnyVideoFile, videoSeconds } from "./files.js";
 import { isImageFile, prepareImage } from "./image-prep.js";
@@ -151,7 +152,10 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     footer);
   const gallery = h("div", { class: "vs-gallery" });
   const galleryHead = h("div", { class: "vs-gallery-head" });
-  const el = h("div", { class: "vs" }, panel, h("section", { class: "vs-main" }, galleryHead, gallery));
+  // "Liked it? Make more": above the clips, for whoever has run out of videos or is about to.
+  const upsellSlot = h("div", { class: "vs-upsell-slot" });
+  const el = h("div", { class: "vs" }, panel, h("section", { class: "vs-main" }, galleryHead, upsellSlot, gallery));
+  addEventListener("veora:packs", () => drawUpsell());
 
   // ---------- settings ----------
   function chipGroup(label, values, current, onPick, render = (v) => v) {
@@ -485,7 +489,38 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
     onItems();
   }
 
+  const UPSELL_KEY = "veora_upsell_hidden";
+  function drawUpsell() {
+    upsellSlot.replaceChildren(...[upsellCard()].filter(Boolean));
+  }
+
+  function upsellCard() {
+    const latest = st.items.find((v) => v.status === "completed");
+    const pack = PACKS.find((p) => p.id === "video5");
+    if (!st.profile || !latest || !pack) return null;
+    // Plans with plenty of videos don't need it; nor does someone who closed it for this clip.
+    if (paid() && (st.credits ?? 0) > 1) return null;
+    if (localStorage.getItem(UPSELL_KEY) === String(latest.id)) return null;
+    const newcomer = pack.reason === "newcomer";
+    const live = pack.until && countdownText(pack.until);
+    if (live) startCountdowns();
+    const btn = h("button", { class: "btn primary", type: "button", onclick: () => buyPackById(pack.id, btn) }, `Buy for ${rubles(pack.rub)}`);
+    const card = h("div", { class: `vs-upsell${newcomer ? " newcomer" : ""}` },
+      h("div", { class: "vs-upsell-text" },
+        h("strong", {}, newcomer ? "Liked it? Your welcome price is on" : "Liked it? Make more"),
+        h("span", {}, `${pack.video} videos for ${rubles(pack.rub)}`, pack.was && h("s", {}, rubles(pack.was)), h("span", {}, " · no subscription, never expire")),
+        live && h("small", { "data-until-box": "" }, newcomer ? "Your welcome price ends in " : "The sale ends in ",
+          h("span", { class: "countdown", "data-until": pack.until }, live))),
+      h("div", { class: "vs-upsell-actions" },
+        btn,
+        h("button", { class: "btn ghost", type: "button", onclick: () => openOffer(st.profile, "video") }, "Other packs")),
+      h("button", { class: "icon-btn tiny vs-upsell-close", type: "button", "aria-label": "Hide", title: "Hide",
+        onclick: () => { try { localStorage.setItem(UPSELL_KEY, String(latest.id)); } catch { /* ignore */ } drawUpsell(); } }, icon("close")));
+    return card;
+  }
+
   function drawGallery() {
+    drawUpsell();
     const done = st.items.filter((v) => v.status === "completed").length;
     galleryHead.replaceChildren(
       h("div", {}, h("h2", {}, "Video studio"), h("p", { class: "muted small" }, st.items.length ? `${done} ${done === 1 ? "video" : "videos"}` : "Turn a prompt or a photo into a short clip")));
@@ -645,8 +680,8 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
       clampToModel();
       renderSettings();
     },
-    setCredits(n) { st.credits = n; renderFooter(); },
-    setPlan(profile) { st.profile = profile; renderFooter(); },
+    setCredits(n) { st.credits = n; renderFooter(); drawUpsell(); },
+    setPlan(profile) { st.profile = profile; renderFooter(); drawUpsell(); },
     // Loads models and the gallery while hidden, so the studio opens filled in.
     prefetch() { loadModels(); loadItems(); },
     show() {

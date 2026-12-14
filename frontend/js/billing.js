@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { h, icon, modal, toast, errorText, confirmModal } from "./dom.js";
 import { lang } from "./i18n.js";
-import { PLANS, PACKS, planFeatures, rubles } from "./plans.js";
+import { PLANS, PACKS, planFeatures, rubles, refreshPacks, packPromo, countdownText, startCountdowns } from "./plans.js";
 import { CONTACT_EMAIL } from "./legal.js";
 
 const PLAN_NAMES = Object.fromEntries(PLANS.map((p) => [p.id, p.name]));
@@ -85,26 +85,55 @@ const PACK_TEXT = {
 };
 
 // Video packs as rows: "5 videos · 118 ₽ per video · −21%" and the price on the button.
+// Savings are counted from the usual price of a single video (or from the crossed-out price in a sale).
 function videoPacks(packs) {
   const single = packs.find((p) => p.video === 1);
-  const base = single ? single.rub : packs[0].rub / packs[0].video;
+  const base = single ? single.list : packs[0].list / packs[0].video;
   return h("div", { class: "video-packs" },
     packs.map((pack) => {
       const each = Math.round(pack.rub / pack.video);
-      const saving = Math.round((1 - each / base) * 100);
+      // With a crossed-out price the badge is the discount from it, so it matches the sale banner.
+      const saving = Math.round((1 - (pack.was ? pack.rub / pack.was : each / base)) * 100);
       const btn = h("button", { class: `plan-btn${pack.popular ? " primary" : ""}`, type: "button",
         "aria-label": `Buy for ${rubles(pack.rub)}`, onclick: () => buyPack(pack, btn) }, rubles(pack.rub));
-      return h("div", { class: `video-pack${pack.popular ? " popular" : ""}` },
+      return h("div", { class: `video-pack${pack.popular ? " popular" : ""}${pack.reason === "newcomer" ? " newcomer" : ""}` },
         h("span", { class: "pack-icon" }, icon("film")),
         h("div", { class: "video-pack-text" },
           h("strong", {}, pack.video === 1 ? "1 video" : `${pack.video} videos`,
-            pack.popular && h("span", { class: "video-pack-tag" }, "Popular")),
-          h("small", {}, pack.video === 1 ? "To try it out" : `${rubles(each)} per video`,
+            pack.reason === "newcomer" ? h("span", { class: "video-pack-tag" }, "Your price")
+              : pack.popular && h("span", { class: "video-pack-tag" }, "Popular")),
+          h("small", {}, pack.video === 1 && !pack.was ? "To try it out" : `${rubles(each)} per video`,
+            pack.was && h("s", { class: "video-pack-was" }, rubles(pack.was)),
             saving >= 5 && h("span", { class: "video-pack-save" }, `−${saving}%`))),
         btn);
     }),
     h("p", { class: "muted small video-packs-note" },
-      "1 video = a clip up to 8 seconds on the fast models. Longer clips, 1080p and editing your own video take more."));
+      "1 video = a clip up to 8 seconds on the fast models. Longer clips, 1080p and editing your own video take more. Videos from packs come without the Veora watermark."));
+}
+
+/** The running offer above the packs: the newcomer price or the sale, with its countdown. */
+export function promoBanner(onClick = null) {
+  const promo = packPromo();
+  if (!promo) return null;
+  startCountdowns();
+  const timer = h("span", { class: "countdown", "data-until": promo.until }, countdownText(promo.until));
+  const newcomer = promo.kind === "newcomer";
+  return h(onClick ? "button" : "div", {
+    class: `promo-banner ${promo.kind}`, "data-until-box": "", ...(onClick ? { type: "button", onclick: onClick } : {}),
+  },
+    h("span", { class: "promo-icon", "aria-hidden": "true" }, icon(newcomer ? "gift" : "spark")),
+    h("span", { class: "promo-text" },
+      h("strong", {}, newcomer
+        ? `Only for you: ${promo.pack.video} videos for ${rubles(promo.pack.rub)} instead of ${rubles(promo.pack.list)}`
+        : `New Year sale: videos up to −${promo.percent}%`),
+      h("small", {}, newcomer ? "Your welcome price ends in " : "Ends in ", timer)),
+    onClick && icon("chevron"));
+}
+
+/** Buys a pack right away (the studio's "make more" card). */
+export function buyPackById(id, btn) {
+  const pack = PACKS.find((p) => p.id === id);
+  if (pack) buyPack(pack, btn);
 }
 
 async function buyPack(pack, btn) {
@@ -129,6 +158,7 @@ function packsGrid(kind = null) {
   const pro = PACKS.filter((p) => !p.video);
   const video = PACKS.filter((p) => p.video);
   return h("div", { class: "packs" },
+    kind !== "pro" && promoBanner(),
     kind !== "video" && h("div", { class: "packs-grid" }, pro.map((pack) => {
       const btn = h("button", { class: `plan-btn${kind === "pro" ? " primary" : ""}`, type: "button",
         onclick: () => buyPack(pack, btn) }, `Buy for ${rubles(pack.rub)}`);
@@ -153,13 +183,24 @@ function packsGrid(kind = null) {
 export function openOffer(profile, kind = "pro") {
   const video = kind === "video";
   const all = kind === "all";   // "Buy a pack" in the account: every pack
+  const which = all ? null : video ? "video" : "pro";
+  // Drawn with the prices we have, redrawn once today's prices (sale, newcomer price) arrive.
+  let packs = packsGrid(which);
+  const redraw = () => {
+    if (!packs.isConnected) { removeEventListener("veora:packs", redraw); return; }
+    const next = packsGrid(which);
+    packs.replaceWith(next);
+    packs = next;
+  };
+  addEventListener("veora:packs", redraw);
+  refreshPacks(true);
   return modal(all ? "Buy a pack" : video ? "Make your video" : "Keep creating", (close) => h("div", { class: "stack offer" },
     h("p", { class: "muted" }, all
       ? "One-time purchase: no subscription, and nothing expires."
       : video
       ? "Pick a video pack: no subscription, and the videos never expire. The bigger the pack, the cheaper each video."
       : "You've used today's Pro request. Get more without a subscription — or a plan with Pro requests every month."),
-    packsGrid(all ? null : video ? "video" : "pro"),
+    packs,
     h("button", { class: "btn ghost offer-plans", type: "button", onclick: () => { close(); openPlans(profile); } },
       "See plans — from 499 ₽ / month")), { wide: true });
 }

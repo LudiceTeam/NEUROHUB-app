@@ -1,7 +1,7 @@
 import { MODEL_GROUPS } from "./config.js";
 import { languageSwitch } from "./i18n.js";
 import { SELLER as S, CONTACT_EMAIL } from "./legal.js";
-import { PLANS, PACKS, FREE_PLAN, planFeatures, rubles } from "./plans.js";
+import { PLANS, PACKS, FREE_PLAN, planFeatures, rubles, refreshPacks, packPromo, countdownText, startCountdowns } from "./plans.js";
 
 // Seller details required for payments (YooKassa) and consumer law (data lives in legal.js).
 const SELLER = [
@@ -90,6 +90,7 @@ export function renderLanding(root, { onLogin, onSignup }) {
           </div>
           <div class="l-emblem-core"><img src="logo.png" alt="" width="64" height="64"></div>
         </div>
+        <div class="l-promo-slot"></div>
         <span class="l-eyebrow"><b>New</b>${modelCount} models · images · video · voice</span>
         <h1>Ask <span class="l-rot" aria-hidden="true">${ROTATING.map(([logo, name], i) => `<span${i === 0 ? ' class="on"' : ""}>${mark(logo)}${name}</span>`).join("")}</span><br><span class="l-dim">All in one subscription.</span></h1>
         <p class="l-lead">Chat with GPT, Claude, Gemini, Llama and dozens more. Generate images, videos and lifelike speech — all in one beautifully simple place.</p>
@@ -259,6 +260,30 @@ export function renderLanding(root, { onLogin, onSignup }) {
 
   root.replaceChildren(page);
   page.querySelector(".l-actions").prepend(languageSwitch("l-lang"));
+
+  // Today's prices: the sale shows up at the top of the page and in the packs, with its countdown.
+  function drawPromo() {
+    const promo = packPromo();
+    const slot = page.querySelector(".l-promo-slot");
+    if (slot) {
+      slot.innerHTML = promo?.kind === "sale" ? `
+        <a class="l-promo" href="#plans" data-until-box>
+          <b>−${promo.percent}%</b><span>New Year sale on videos</span>
+          <span class="l-promo-timer">Ends in <span class="countdown" data-until="${promo.until}">${countdownText(promo.until)}</span></span>
+        </a>` : "";
+    }
+    const packs = page.querySelector(".l-packs");
+    if (packs) {
+      const wrap = document.createElement("div");
+      wrap.innerHTML = packsBlock();
+      const fresh = wrap.firstElementChild;
+      fresh.classList.add("in");
+      packs.replaceWith(fresh);
+    }
+    if (promo) startCountdowns();
+  }
+  addEventListener("veora:packs", drawPromo);
+  refreshPacks(false);
   document.documentElement.classList.add("landing-mode");
 
   // Buttons → auth screens.
@@ -336,19 +361,22 @@ function pretty(id) {
 }
 
 // Pay once, no subscription: video packs (the more videos, the cheaper each) and the Pro pack.
+// Savings are counted from the usual price of a single video; a sale shows the usual price crossed out.
 function packsBlock() {
   const videos = PACKS.filter((p) => p.video);
-  const base = videos.find((p) => p.video === 1)?.rub || videos[0].rub / videos[0].video;
+  const base = videos.find((p) => p.video === 1)?.list || videos[0].list / videos[0].video;
+  const promo = packPromo();
   const card = (p) => {
     const each = Math.round(p.rub / (p.video || 1));
-    const saving = p.video ? Math.round((1 - each / base) * 100) : 0;
+    // With a crossed-out price the badge is the discount from it, so it matches the sale banner.
+    const saving = p.video ? Math.round((1 - (p.was ? p.rub / p.was : each / base)) * 100) : 0;
     const title = p.video ? (p.video === 1 ? "1 video" : `${p.video} videos`) : `${p.premium} Pro requests`;
-    const note = p.video ? (p.video === 1 ? "To try it out" : `${rubles(each)} per video`) : "Images, songs, top models";
+    const note = p.video ? (p.video === 1 && !p.was ? "To try it out" : `${rubles(each)} per video`) : "Images, songs, top models";
     return `
       <button class="l-pack${p.popular ? " popular" : ""}" type="button" data-action="signup">
         ${p.popular ? '<span class="l-pack-tag">Popular</span>' : ""}
         <span class="l-pack-title">${title}</span>
-        <strong class="l-pack-price">${rubles(p.rub)}</strong>
+        <span class="l-pack-price"><strong>${rubles(p.rub)}</strong>${p.was ? `<s>${rubles(p.was)}</s>` : ""}</span>
         <span class="l-pack-note">${note}${saving >= 5 ? ` <em>−${saving}%</em>` : ""}</span>
       </button>`;
   };
@@ -357,6 +385,7 @@ function packsBlock() {
           <div class="l-packs-head">
             <h3>No subscription? Buy videos in packs</h3>
             <p>Pay once, no automatic charges, nothing expires. The bigger the pack, the cheaper each video.</p>
+            ${promo?.kind === "sale" ? `<p class="l-packs-sale" data-until-box>New Year prices · ends in <span class="countdown" data-until="${promo.until}">${countdownText(promo.until)}</span></p>` : ""}
           </div>
           <div class="l-packs-grid">${[...videos, ...PACKS.filter((p) => !p.video)].map(card).join("")}</div>
         </div>`;

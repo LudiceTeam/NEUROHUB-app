@@ -221,6 +221,8 @@ export const api = {
   yookassaUnlink: () => post("/yookassa/unlink", {}),
   // One-off packs: { packs: [{ id, rub, premium, video }] }; buying one returns { payment_url }.
   packs: () => request("/packs", { auth: false }),
+  // The same with this user's prices (the newcomer price in the first hours after signing up).
+  packOffer: () => request("/packs/offer"),
   buyPack: (pack) => post("/yookassa/pack", { pack }),
   // { code, invited, max, reward, streak_reward_days, streak_reward }
   referral: () => request("/referral"),

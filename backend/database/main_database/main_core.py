@@ -1,7 +1,7 @@
 from sqlalchemy import text,select,and_
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.dialects.postgresql import insert
-from datetime import datetime,timedelta
+from datetime import datetime,timedelta,timezone
 from typing import List,Literal,Dict
 from sqlalchemy.orm import sessionmaker
 import os
@@ -41,6 +41,7 @@ async def migrate_table():
         await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS packs_bought INTEGER DEFAULT 0"))
         await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS trial_video BOOLEAN DEFAULT FALSE"))
         await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS referred_by VARCHAR"))
+        await conn.execute(text("ALTER TABLE main_app_table ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ"))
         
 
 async def get_user_id_by_provider(provider_id:str,provider:str) -> str:
@@ -91,7 +92,8 @@ async def create_user(user_id:str,name:str,email:str,provider_id:str = None, pro
                     requests = FREE_PLAN["requests"],
                     nano_req = FREE_PLAN["nano_req"],
                     video_credits = FREE_PLAN["video"],
-                    last_premium_refil = str(datetime.now().date())
+                    last_premium_refil = str(datetime.now().date()),
+                    created_at = datetime.now(timezone.utc)
                 ).on_conflict_do_nothing(
                     index_elements=[main_table.c.provider_id]
                 )
@@ -141,6 +143,7 @@ async def get_user_state(user_id: str) -> dict:
                 main_table.c.bonus_video,
                 main_table.c.packs_bought,
                 main_table.c.trial_video,
+                main_table.c.created_at,
             ).where(main_table.c.user_id == user_id)
 
             res = await conn.execute(stmt)

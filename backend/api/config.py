@@ -62,6 +62,22 @@ PACKS = {
     "video30": {"rub": 2790, "premium": 0, "video": 30, "title": "Veora: 30 видео"},
 }
 
+# Sales. A pack costs the newcomer price if it applies, else the sale price while the sale runs,
+# else its PACKS price. The server charges what pack_offer() returns; the site shows the same numbers.
+# Keep the price per video credit above its cost (VIDEO_CREDIT_USD plus fees).
+PACK_SALE = {
+    "id": "newyear",
+    "until": "2027-01-01T00:00:00+03:00",   # Moscow midnight, New Year's Eve
+    "prices": {"video1": 119, "video5": 399, "video15": 1190, "video30": 2290},
+}
+# The first NEWCOMER_HOURS after signing up, until the first purchase.
+NEWCOMER_HOURS = 24
+# Below the sale price, or it means nothing while the sale runs (349 ₽ = 70 ₽ a video). 390 is fine after it.
+NEWCOMER_PRICES = {"video5": 349}
+
+# Videos made without paying (the free trial video) carry WATERMARK_TEXT; a plan or any bought pack removes it.
+VIDEO_WATERMARK_FREE = True
+
 # Streak: every STREAK_REWARD_DAYS days in a row give one Pro request that doesn't expire.
 STREAK_REWARD_DAYS = 3
 STREAK_REWARD_PREMIUM = 1

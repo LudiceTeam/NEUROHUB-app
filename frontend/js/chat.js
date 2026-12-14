@@ -23,7 +23,8 @@ import { LANGUAGES, languageName, preferredLanguage, setPreferredLanguage, trans
 import { lang } from "./i18n.js";
 import { openLightbox } from "./lightbox.js";
 import { audioCard } from "./audio-card.js";
-import { handleBillingReturn, openPlans, openOffer } from "./billing.js";
+import { handleBillingReturn, openPlans, openOffer, promoBanner } from "./billing.js";
+import { PACKS, refreshPacks } from "./plans.js";
 import { offerInstall } from "./pwa.js";
 import { createVoiceInput } from "./voice-input.js";
 import { gptEditor, gptAvatar } from "./gpts.js";
@@ -737,6 +738,7 @@ export function renderApp(root, logout) {
           : h("h1", {}, `How can I help${name}?`),
         activeGpt() && h("p", { class: "gpt-welcome-note" }, "Your custom GPT is on. Its instructions apply to every message."),
         !activeGpt() && h("p", { class: "muted" }, "Pick what you want to make, or just type a message below."),
+        !activeGpt() && promoBanner(() => openOffer(state.profile, "video")),
         !activeGpt() && h("div", { class: "home-cards" }, HOME_CARDS.map((card, i) => h("button", {
           class: `home-card ${card.id}`, type: "button", style: `--i:${i}`, onclick: () => openHomeCard(card),
         },
@@ -1036,11 +1038,17 @@ export function renderApp(root, logout) {
   }
 
   let studiosPrefetched = false;
+  let packsFor = null;   // "Packs Bought" the prices were last read for
   async function loadProfile() {
     try {
       state.profile = await api.profile();
     } catch (e) {
       if (e.status !== 401) toast(errorText(e));
+    }
+    // Today's pack prices (sale, newcomer price); a purchase ends the newcomer price, so re-read then.
+    if (state.profile && packsFor !== (state.profile["Packs Bought"] ?? 0)) {
+      packsFor = state.profile["Packs Bought"] ?? 0;
+      refreshPacks(true);
     }
     state.loading.profile = false;
     picker.refresh();
@@ -1717,6 +1725,17 @@ export function renderApp(root, logout) {
   loadGpts();
   loadModel();
   textarea.focus();
+  // The home banner shows today's offer once the prices are in.
+  addEventListener("veora:packs", () => { if (!state.messages.length) renderThread(); });
+  // "Finish your purchase" from the reminder email: ?buy=<pack> opens that pack's offer.
+  const buyParam = new URLSearchParams(location.search).get("buy");
+  if (buyParam) {
+    const url = new URL(location.href);
+    url.searchParams.delete("buy");
+    history.replaceState(null, "", url.pathname + url.search + url.hash);
+    const pack = PACKS.find((p) => p.id === buyParam);
+    if (pack) openOffer(state.profile, pack.video ? "video" : "pro");
+  }
   // Back from Stripe Checkout / Customer Portal.
   handleBillingReturn({
     reloadProfile: loadProfile,

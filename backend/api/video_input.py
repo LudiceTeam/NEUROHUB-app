@@ -31,6 +31,22 @@ def mp4_duration(data:bytes) -> float | None:
     return duration / timescale
 
 
+def mp4_size(data:bytes) -> tuple[int, int] | None:
+    """(width, height) of the biggest track from the track header boxes (tkhd), like mp4_pixels."""
+    best = None
+    i = data.find(b"tkhd")
+    while i >= 4:
+        start = i + 4
+        offset = start + (88 if data[start] == 1 else 76)
+        if offset + 8 <= len(data):
+            width = int.from_bytes(data[offset:offset + 4], "big") >> 16
+            height = int.from_bytes(data[offset + 4:offset + 8], "big") >> 16
+            if width * height and (best is None or width * height > best[0] * best[1]):
+                best = (width, height)
+        i = data.find(b"tkhd", i + 4)
+    return best
+
+
 def mp4_pixels(data:bytes) -> int | None:
     """Width × height of the biggest track from the track header boxes (tkhd) of an MP4/MOV file.
     Audio tracks report 0×0, so the largest one is the picture; rotation doesn't change the product."""
@@ -72,6 +88,36 @@ async def normalize_clip(data:bytes, max_seconds:float, min_pixels:int) -> bytes
             FFMPEG, "-y", "-loglevel", "error", "-i", src, "-t", str(max_seconds), "-vf", scale,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out,
+            stdout = asyncio.subprocess.DEVNULL, stderr = asyncio.subprocess.PIPE,
+        )
+        try:
+            _, err = await asyncio.wait_for(process.communicate(), timeout = 180)
+        except asyncio.TimeoutError:
+            process.kill()
+            return None
+        if process.returncode != 0 or not os.path.exists(out):
+            return None
+        with open(out, "rb") as f:
+            return f.read()
+
+
+async def overlay_clip(data:bytes, layer_png:bytes) -> bytes | None:
+    """Lays a full-frame transparent PNG over every frame of an MP4 (the watermark); the sound is kept as it is.
+    None when ffmpeg isn't installed or fails: the caller then keeps the clip without it."""
+    if not FFMPEG:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        src, mark, out = os.path.join(tmp, "in.mp4"), os.path.join(tmp, "mark.png"), os.path.join(tmp, "out.mp4")
+        with open(src, "wb") as f:
+            f.write(data)
+        with open(mark, "wb") as f:
+            f.write(layer_png)
+        process = await asyncio.create_subprocess_exec(
+            FFMPEG, "-y", "-loglevel", "error", "-i", src, "-i", mark,
+            # scale2ref isn't needed: the PNG is made at the clip's own size.
+            "-filter_complex", "[0:v][1:v]overlay=0:0:format=auto,format=yuv420p[v]",
+            "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+            "-c:a", "copy", "-movflags", "+faststart", out,
             stdout = asyncio.subprocess.DEVNULL, stderr = asyncio.subprocess.PIPE,
         )
         try:

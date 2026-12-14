@@ -51,14 +51,15 @@ from backend.database.payments_db.payments_core import migrate_payments_tables,s
 from backend.api import yookassa_client
 from backend.api.images_util import to_model_format,fit_for_video,sniff_image_type,data_url,UnsupportedImage
 from backend.api.config import HELPER_MODEL,PLAN_PRICES_RUB,PLAN_TITLES,RENEWAL_RETRIES,REASONING_MODELS,WEB_SEARCH_RESULTS,WEB_SEARCH_CREDITS,WEB_SEARCH_PLANS,WEB_SEARCH_MODELS,WATERMARK_PLANS
-from backend.api.watermark import add_watermark
+from backend.api.watermark import add_watermark,mark_layer_png
 from backend.api.file_text import extract_text,extension,UnsupportedFile,DOC_EXTENSIONS
 from backend.api.config import MAX_DOCS,MAX_DOC_SIZE,MAX_DOC_CHARS,DOC_CREDITS
 from backend.api import notify
 from backend.database.notify_db.notify_core import migrate_notify_tables,get_notify_settings,update_notify_settings
+from backend.api.config import PACK_SALE,NEWCOMER_HOURS,NEWCOMER_PRICES,VIDEO_WATERMARK_FREE
 from backend.api.config import PACKS,REFERRAL_REWARD_PREMIUM,MAX_REFERRALS,STREAK_REWARD_DAYS,STREAK_REWARD_PREMIUM
 from backend.api.config import VIDEO_INPUT_MODELS,VIDEO_INPUT_MODEL,VIDEO_INPUT_FREE_MODEL,MAX_VIDEO_INPUT_SIZE,MAX_VIDEO_INPUT_SECONDS,VIDEO_INPUT_CREDITS_PER_MINUTE
-from backend.api.video_input import VIDEO_INPUT_TYPES,mp4_duration,mp4_pixels,normalize_clip,FFMPEG
+from backend.api.video_input import VIDEO_INPUT_TYPES,mp4_duration,mp4_pixels,mp4_size,normalize_clip,overlay_clip,FFMPEG
 from backend.api.config import VIDEO_EDIT_ENABLED,VIDEO_EDIT_OUTPUT,VIDEO_EDIT_MODEL,VIDEO_EDIT_USD_PER_SECOND,VIDEO_EDIT_RESOLUTION,VIDEO_EDIT_EXTRA,VIDEO_EDIT_PREFIX,MAX_VIDEO_EDIT_SECONDS,MIN_VIDEO_EDIT_SECONDS,MIN_VIDEO_EDIT_PIXELS,MAX_VIDEO_EDIT_SIZE,video_edit_cost
 from backend.database.music_db.music_core import migrate_music_table,create_music_task,set_music_result,get_user_music,get_music_track,delete_music_track
 from backend.api.config import models,expensive_models,image_generation_models,video_generation_models,VIDEO_MODEL_SPECS,VIDEO_DEFAULTS,MAX_VIDEO_PROMPT,video_credit_cost,tts_models,MAX_TTS_CHARS,CLONE_MODELS,CLONE_MODEL_PREFERENCE,MAX_OUTPUT_TOKENS,FREE_MODELS,FREE_PRO_MODELS,FREE_DEFAULT_MODEL,PAID_DEFAULT_MODEL,FREE_PLAN,model_credits,SUBSCRIPTIONS,generate_promt_for_image_models,gennerate_promt_for_video_generation,generate_main_promt
@@ -1630,6 +1631,26 @@ def video_frame_url(b64:str) -> str:
     return f"data:{mime};base64,{base64.b64encode(fitted).decode()}"
 
 
+async def watermark_free_video(user_id:str, video_bytes:bytes) -> bytes:
+    """Videos of accounts that never paid (the free trial video) get the Veora mark: every clip they post
+    advertises Veora, and any plan or pack removes it. On any problem the clip is kept as it is."""
+    if not VIDEO_WATERMARK_FREE:
+        return video_bytes
+    try:
+        state = await get_user_state(user_id)
+        if not state or has_paid_plan(state) or (state.get("packs_bought") or 0) > 0:
+            return video_bytes
+        size = mp4_size(video_bytes)
+        if not size:
+            return video_bytes
+        layer = await asyncio.to_thread(mark_layer_png, *size)
+        marked = await overlay_clip(video_bytes, layer)
+        return marked or video_bytes
+    except Exception:
+        logger.exception("VIDEO WATERMARK ERROR")
+        return video_bytes
+
+
 def start_video_task(**kwargs) -> None:
     job = asyncio.create_task(process_video_task(**kwargs))
     _video_jobs.add(job)
@@ -1721,6 +1742,7 @@ async def process_video_task(task_id:str, prompt:str | List, model:str, message_
                     raise Exception(f"Video download error {response.status}")
                 video_bytes = await response.read()
 
+        video_bytes = await watermark_free_video(user_id, video_bytes)
         url = await AWS_CLIENT.upload_file(
             file_path = f"{task_id}.mp4",
             file_data = video_bytes,
@@ -5412,6 +5434,30 @@ class YooKassaPack(BaseModel):
     pack:str
 
 
+def pack_offer(pack_id:str, user_state:dict | None = None, now:datetime | None = None) -> dict:
+    """What a pack costs right now (for this user, if given): the newcomer price, the sale price or the list price.
+    was: the list price when it's cheaper now; until: when that price ends; reason: "newcomer" | "sale" | None."""
+    pack = PACKS[pack_id]
+    now = now or datetime.now(timezone.utc)
+    price, until, reason = pack["rub"], None, None
+    if PACK_SALE and pack_id in PACK_SALE.get("prices", {}):
+        sale_until = datetime.fromisoformat(PACK_SALE["until"])
+        if now < sale_until and PACK_SALE["prices"][pack_id] < price:
+            price, until, reason = PACK_SALE["prices"][pack_id], sale_until, "sale"
+    created = (user_state or {}).get("created_at")
+    if created and pack_id in NEWCOMER_PRICES and not (user_state.get("packs_bought") or 0):
+        if created.tzinfo is None:
+            created = created.replace(tzinfo = timezone.utc)
+        ends = created + timedelta(hours = NEWCOMER_HOURS)
+        if now < ends and NEWCOMER_PRICES[pack_id] < price:
+            price, until, reason = NEWCOMER_PRICES[pack_id], ends, "newcomer"
+    return {
+        "id": pack_id, "rub": price, "premium": pack["premium"], "video": pack["video"],
+        "was": pack["rub"] if price < pack["rub"] else None,
+        "until": until.isoformat() if until else None, "reason": reason,
+    }
+
+
 @app.post("/yookassa/pack")
 @limiter.limit("10/minute")
 async def yookassa_pack_handler(request:Request, req:YooKassaPack, user_data:dict = Depends(get_current_user)):
@@ -5425,7 +5471,8 @@ async def yookassa_pack_handler(request:Request, req:YooKassaPack, user_data:dic
         email = await get_user_email_by_user_id(user_id)
         if not email:
             raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Account not found")
-        value = f"{pack['rub']:.2f}"
+        # The price shown on the site: the sale or the newcomer price when one applies.
+        value = f"{pack_offer(req.pack, await get_user_state(user_id))['rub']:.2f}"
         payment = await yookassa_client.create_one_off_payment(
             value, pack["title"], f"{SITE_URL}/?checkout=pack", email,
             {"user_id": user_id, "pack": req.pack, "kind": "pack"},
@@ -5441,7 +5488,16 @@ async def yookassa_pack_handler(request:Request, req:YooKassaPack, user_data:dic
 
 @app.get("/packs")
 async def packs_handler():
-    return {"packs": [{"id": k, "rub": v["rub"], "premium": v["premium"], "video": v["video"]} for k, v in PACKS.items()]}
+    """Today's prices for everyone (the landing page): list prices, or the sale prices while it runs."""
+    return {"packs": [pack_offer(k) for k in PACKS]}
+
+
+@app.get("/packs/offer")
+@limiter.limit("60/minute")
+async def packs_offer_handler(request:Request, user_data:dict = Depends(get_current_user)):
+    """Prices for this user: the sale, plus the newcomer price in the first hours after signing up."""
+    state = await get_user_state(user_data["user_id"])
+    return {"packs": [pack_offer(k, state) for k in PACKS]}
 
 
 @app.get("/referral")

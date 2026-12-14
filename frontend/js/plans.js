@@ -1,5 +1,8 @@
 // Paid plans: one place for prices (rubles per 30 days) and limits.
 // Limits mirror SUBSCRIPTIONS in backend/api/config.py.
+import { api } from "./api.js";
+import { lang } from "./i18n.js";
+
 export const FREE_PLAN = { requests: 25 };
 
 // One-off packs (mirror PACKS in backend/api/config.py): added on top of the balance, never expire.
@@ -44,3 +47,58 @@ export function planFeatures(plan, modelCount = "30+") {
 
 // "1 890 ₽": thin space between thousands, the ruble sign never wraps away from the number.
 export const rubles = (n) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ₽`;
+
+// ---------- today's pack prices ----------
+// The server knows the sale and the newcomer price (and charges exactly that): refreshPacks() copies its
+// prices into PACKS (rub, was = the usual price, until = when this price ends, reason = "sale" | "newcomer")
+// and fires "veora:packs" so whatever shows prices can redraw.
+for (const p of PACKS) p.list = p.rub;
+let packsLoad = null;
+export function refreshPacks(personal = false) {
+  packsLoad = (personal ? api.packOffer() : api.packs()).then(({ packs }) => {
+    for (const fresh of packs || []) {
+      const p = PACKS.find((x) => x.id === fresh.id);
+      if (p) Object.assign(p, { rub: fresh.rub, was: fresh.was || null, until: fresh.until || null, reason: fresh.reason || null });
+    }
+    dispatchEvent(new Event("veora:packs"));
+  }).catch(() => {});
+  return packsLoad;
+}
+
+/** The running offer to show in banners: the user's newcomer price first, then the sale. */
+export function packPromo() {
+  const now = Date.now();
+  const live = PACKS.filter((p) => p.until && Date.parse(p.until) > now);
+  const newcomer = live.find((p) => p.reason === "newcomer");
+  if (newcomer) return { kind: "newcomer", pack: newcomer, until: newcomer.until };
+  const sale = live.filter((p) => p.reason === "sale" && p.video);
+  if (!sale.length) return null;
+  const best = Math.max(...sale.map((p) => Math.round((1 - p.rub / p.list) * 100)));
+  return { kind: "sale", until: sale[0].until, percent: best };
+}
+
+/** "17 d 05:12:33" until the given time; "" once it's over. */
+export function countdownText(until) {
+  const left = Math.floor((Date.parse(until) - Date.now()) / 1000);
+  if (!(left > 0)) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  const days = Math.floor(left / 86400);
+  const clock = `${pad(Math.floor((left % 86400) / 3600))}:${pad(Math.floor((left % 3600) / 60))}:${pad(left % 60)}`;
+  return days ? `${days} ${lang === "ru" ? "д" : "d"} ${clock}` : clock;
+}
+
+// One timer for every countdown on the page: elements with data-until tick every second.
+// When one runs out, the banner around it (data-until-box) goes away and the prices are re-read.
+let ticking = 0;
+export function startCountdowns() {
+  if (ticking) return;
+  ticking = setInterval(() => {
+    for (const el of document.querySelectorAll("[data-until]")) {
+      const text = countdownText(el.dataset.until);
+      if (text) { el.textContent = text; continue; }
+      el.closest("[data-until-box]")?.remove();
+      el.removeAttribute("data-until");
+      refreshPacks(Boolean(localStorage.getItem("veora_access")));
+    }
+  }, 1000);
+}

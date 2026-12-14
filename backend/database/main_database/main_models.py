@@ -1,4 +1,4 @@
-from sqlalchemy import Table,Column,MetaData,String,Integer,Boolean,Date
+from sqlalchemy import Table,Column,MetaData,String,Integer,Boolean,Date,DateTime
 
 
 metadata_obj = MetaData()
@@ -33,4 +33,5 @@ main_table = Table(
     Column("packs_bought",Integer),          # one-off packs paid for (counts as a paying customer)
     Column("trial_video",Boolean),           # the free trial video was given
     Column("referred_by",String),            # user_id of the friend who invited this account
+    Column("created_at",DateTime(timezone=True)),   # sign-up time (empty for accounts made before it was kept)
 )
