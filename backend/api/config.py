@@ -55,6 +55,11 @@ FREE_TRIAL_VIDEO = 1
 PACKS = {
     "pro5": {"rub": 99, "premium": 5, "video": 0, "title": "Veora: 5 Pro-запросов"},
     "video1": {"rub": 149, "premium": 0, "video": 1, "title": "Veora: 1 видео"},
+    # Bigger video packs: the more videos, the cheaper each one. 1 video credit ≈ VIDEO_CREDIT_USD of
+    # provider cost, so keep the price per credit well above it (30 for 2 790 ₽ = 93 ₽ per credit).
+    "video5": {"rub": 590, "premium": 0, "video": 5, "title": "Veora: 5 видео"},
+    "video15": {"rub": 1490, "premium": 0, "video": 15, "title": "Veora: 15 видео"},
+    "video30": {"rub": 2790, "premium": 0, "video": 30, "title": "Veora: 30 видео"},
 }
 
 # Streak: every STREAK_REWARD_DAYS days in a row give one Pro request that doesn't expire.

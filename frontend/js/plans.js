@@ -6,6 +6,9 @@ export const FREE_PLAN = { requests: 25 };
 export const PACKS = [
   { id: "pro5", rub: 99, premium: 5, video: 0 },
   { id: "video1", rub: 149, premium: 0, video: 1 },
+  { id: "video5", rub: 590, premium: 0, video: 5, popular: true },
+  { id: "video15", rub: 1490, premium: 0, video: 15 },
+  { id: "video30", rub: 2790, premium: 0, video: 30 },
 ];
 
 export const PLANS = [

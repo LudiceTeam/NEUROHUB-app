@@ -80,7 +80,7 @@ export function openProfile(state, { logout, onChange }) {
         ? `Renews or ends on ${formatDate(p["Date End"])}.`
         : "Unlock more requests, voice cloning and custom themes."),
       h("div", { class: "row" },
-        h("button", { class: "pill-btn ghost", type: "button", onclick: () => openOffer(p, "pro") }, "Buy a pack"),
+        h("button", { class: "pill-btn ghost", type: "button", onclick: () => openOffer(p, "all") }, "Buy a pack"),
         subscribed ? manageBtn : h("button", { class: "pill-btn glow", type: "button", onclick: () => openPlans(p) },
           h("span", { class: "pill-spark", "aria-hidden": "true" }, icon("spark")), "Upgrade plan"))));
 

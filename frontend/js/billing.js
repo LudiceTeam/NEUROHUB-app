@@ -84,6 +84,29 @@ const PACK_TEXT = {
   video1: { title: "1 video", text: "A short clip up to 8 seconds on the fast video models. Also lets you edit your own videos." },
 };
 
+// Video packs as rows: "5 videos · 118 ₽ per video · −21%" and the price on the button.
+function videoPacks(packs) {
+  const single = packs.find((p) => p.video === 1);
+  const base = single ? single.rub : packs[0].rub / packs[0].video;
+  return h("div", { class: "video-packs" },
+    packs.map((pack) => {
+      const each = Math.round(pack.rub / pack.video);
+      const saving = Math.round((1 - each / base) * 100);
+      const btn = h("button", { class: `plan-btn${pack.popular ? " primary" : ""}`, type: "button",
+        "aria-label": `Buy for ${rubles(pack.rub)}`, onclick: () => buyPack(pack, btn) }, rubles(pack.rub));
+      return h("div", { class: `video-pack${pack.popular ? " popular" : ""}` },
+        h("span", { class: "pack-icon" }, icon("film")),
+        h("div", { class: "video-pack-text" },
+          h("strong", {}, pack.video === 1 ? "1 video" : `${pack.video} videos`,
+            pack.popular && h("span", { class: "video-pack-tag" }, "Popular")),
+          h("small", {}, pack.video === 1 ? "To try it out" : `${rubles(each)} per video`,
+            saving >= 5 && h("span", { class: "video-pack-save" }, `−${saving}%`))),
+        btn);
+    }),
+    h("p", { class: "muted small video-packs-note" },
+      "1 video = a clip up to 8 seconds on the fast models. Longer clips, 1080p and editing your own video take more."));
+}
+
 async function buyPack(pack, btn) {
   btn.disabled = true;
   const label = btn.textContent;
@@ -98,19 +121,24 @@ async function buyPack(pack, btn) {
   }
 }
 
-/** One-off packs: no subscription, kept until spent. `first` puts that pack first and highlights it. */
-function packsGrid(first = null) {
-  const packs = first ? [...PACKS].sort((a, b) => (b.id === first) - (a.id === first)) : PACKS;
+/**
+ * One-off packs: no subscription, kept until spent. kind: "video" | "pro" | null (both).
+ * Video packs are a compact price list (the more videos, the cheaper each one); Pro packs are cards.
+ */
+function packsGrid(kind = null) {
+  const pro = PACKS.filter((p) => !p.video);
+  const video = PACKS.filter((p) => p.video);
   return h("div", { class: "packs" },
-    h("div", { class: "packs-grid" }, packs.map((pack) => {
-      const btn = h("button", { class: `plan-btn${pack.id === first ? " primary" : ""}`, type: "button",
+    kind !== "video" && h("div", { class: "packs-grid" }, pro.map((pack) => {
+      const btn = h("button", { class: `plan-btn${kind === "pro" ? " primary" : ""}`, type: "button",
         onclick: () => buyPack(pack, btn) }, `Buy for ${rubles(pack.rub)}`);
-      return h("div", { class: `pack-card${pack.id === first ? " popular" : ""}` },
-        h("span", { class: "pack-icon" }, icon(pack.video ? "film" : "spark")),
+      return h("div", { class: `pack-card${kind === "pro" ? " popular" : ""}` },
+        h("span", { class: "pack-icon" }, icon("spark")),
         h("div", { class: "pack-text" }, h("strong", {}, PACK_TEXT[pack.id]?.title || pack.id),
           h("span", {}, PACK_TEXT[pack.id]?.text || "")),
         btn);
     })),
+    kind !== "pro" && videoPacks(video),
     h("p", { class: "muted small plans-legal" }, ...(lang === "ru"
       ? ["Разовая покупка без подписки и автосписаний, запросы не сгорают. Оплачивая, вы принимаете ",
         h("a", { href: `${location.pathname}#offer`, target: "_blank", rel: "noopener" }, "договор-оферту"), "."]
@@ -124,11 +152,14 @@ function packsGrid(first = null) {
  */
 export function openOffer(profile, kind = "pro") {
   const video = kind === "video";
-  return modal(video ? "Make your video" : "Keep creating", (close) => h("div", { class: "stack offer" },
-    h("p", { class: "muted" }, video
-      ? "Videos need video credits. Get one video without a subscription — or a plan with videos every month."
+  const all = kind === "all";   // "Buy a pack" in the account: every pack
+  return modal(all ? "Buy a pack" : video ? "Make your video" : "Keep creating", (close) => h("div", { class: "stack offer" },
+    h("p", { class: "muted" }, all
+      ? "One-time purchase: no subscription, and nothing expires."
+      : video
+      ? "Pick a video pack: no subscription, and the videos never expire. The bigger the pack, the cheaper each video."
       : "You've used today's Pro request. Get more without a subscription — or a plan with Pro requests every month."),
-    packsGrid(video ? "video1" : "pro5"),
+    packsGrid(all ? null : video ? "video" : "pro"),
     h("button", { class: "btn ghost offer-plans", type: "button", onclick: () => { close(); openPlans(profile); } },
       "See plans — from 499 ₽ / month")), { wide: true });
 }
