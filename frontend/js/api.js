@@ -165,16 +165,18 @@ async function streamEvents(path, body, onEvent, retried = false) {
   return null;
 }
 
-async function streamPost(path, body, onDelta) {
+// onCompare gets the events of a comparison (three answers at once): {compare, slots}, then {slot, delta|done|error}.
+async function streamPost(path, body, onDelta, onCompare = null) {
   let result = null;
   const plain = await streamEvents(path, body, (event) => {
-    if (event.delta) onDelta(event.delta);
+    if (event.slot !== undefined || (event.compare && !event.done)) onCompare?.(event);
+    else if (event.delta) onDelta(event.delta);
     else if (event.error) throw new ApiError(400, event.error);
     else if (event.done) result = event;
   });
   if (plain) return plain.plain;
   if (!result) throw new ApiError(500, "The answer was cut off. Please try again.");
-  return { streamed: true, model: result.model };
+  return { streamed: true, model: result.model, compare: result.compare || null, default: result.default ?? null };
 }
 
 // Invite links (?ref=<code>): the code is kept until sign-up, where the backend rewards both friends.
@@ -304,22 +306,18 @@ export const api = {
     ...(files?.length ? { files: files.map(({ name, text: body }) => ({ name, text: body })) } : {}),
   }),
   // Like askText, but the text answer arrives piece by piece through onDelta (see streamPost).
-  askTextStream: (chat_id, text, files, onDelta) => streamPost("/ask_text", {
+  askTextStream: (chat_id, text, files, onDelta, onCompare) => streamPost("/ask_text", {
     chat_id, request: text, stream: true,
     ...(files?.length ? { files: files.map(({ name, text: body }) => ({ name, text: body })) } : {}),
-  }, onDelta),
+  }, onDelta, onCompare),
   // saving files: a link that downloads under a readable name, or the bytes for the share sheet
   downloadLink: (url, name) => post("/files/download", { url, name }),
   fileBlob: (url) => fetchBlob(`/files/blob?url=${encodeURIComponent(url)}`),
   // «Clip in a minute»: a song plus video shots cut to its beat (renders into the video studio)
   clipConfig: () => request("/clip/config"),
   clipGenerate: (idea, style, instrumental) => post("/clip/generate", { idea, style, instrumental }),
-  // model battle: three blind answers to one question, a vote, a leaderboard
-  battleConfig: () => request("/battle/config"),
-  battleStart: (text, models, onEvent) => streamEvents("/battle/start", { request: text, models }, onEvent),
-  battleVote: (battle_id, winner) => post("/battle/vote", { battle_id, winner }),
-  battleContinue: (battle_id, slot) => post("/battle/continue", { battle_id, slot }),
-  battleLeaderboard: () => request("/battle/leaderboard"),
+  // compare answers: now and then a chat question gets three blind answers; the user keeps the best
+  comparePick: (compare_id, slot) => post("/compare/pick", { compare_id, slot }),
   readFiles: (files) => {
     const form = new FormData();
     for (const f of files) form.append("files", f);

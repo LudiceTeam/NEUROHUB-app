@@ -28,7 +28,7 @@ import { PACKS, refreshPacks } from "./plans.js";
 import { offerInstall } from "./pwa.js";
 import { createVoiceInput } from "./voice-input.js";
 import { gptEditor, gptAvatar } from "./gpts.js";
-import { createBattle } from "./battle.js";
+import { compareBlock, updateCompare, compareReveal } from "./compare.js";
 import { saveButton } from "./save.js";
 
 // Photos per message by plan (mirrors "photos" in SUBSCRIPTIONS / FREE_PLAN).
@@ -230,7 +230,6 @@ export function renderApp(root, logout) {
   }
 
   async function switchMode(mode) {
-    if (battle.isOpen()) closeBattle();
     if (modeOf(state.model) === mode.id) return;
     const id = modeModel(mode);
     if (isLockedModel(id)) {
@@ -259,13 +258,10 @@ export function renderApp(root, logout) {
   const modeButtons = MODES.map((mode) => h("button", {
     class: "mode-btn", type: "button", "data-mode": mode.id, onclick: () => switchMode(mode),
   }, icon(mode.icon), h("span", {}, mode.label)));
-  // The model battle isn't a model mode: it opens its own screen over the chat.
-  const battleBtn = h("button", { class: "mode-btn battle-btn", type: "button", "data-mode": "battle", onclick: () => (battle.isOpen() ? closeBattle() : openBattle()) },
-    icon("trophy"), h("span", {}, "Battle"));
-  const modeBar = h("nav", { class: "mode-bar", "aria-label": "What to create" }, modeButtons, battleBtn);
+  const modeBar = h("nav", { class: "mode-bar", "aria-label": "What to create" }, modeButtons);
   function renderModes() {
-    const current = battle?.isOpen() ? "battle" : modeOf(state.model);
-    for (const btn of [...modeButtons, battleBtn]) {
+    const current = modeOf(state.model);
+    for (const btn of modeButtons) {
       const on = btn.dataset.mode === current;
       btn.classList.toggle("on", on);
       btn.setAttribute("aria-pressed", String(on));
@@ -438,33 +434,8 @@ export function renderApp(root, logout) {
     photo: { studio: photoStudio, title: "My images", empty: "Your images will appear here", newLabel: "New image", icon: "gallery" },
     music: { studio: musicStudio, title: "My tracks", empty: "Your tracks will appear here", newLabel: "New track", icon: "music" },
   };
-  // Model battle: three blind answers side by side; the chosen one can go on as a chat.
-  const battle = createBattle({
-    getProfile: () => state.profile,
-    onChange: () => loadProfile(),
-    onClose: () => closeBattle(),
-    onContinue: async (chatId, model) => {
-      closeBattle();
-      if (modeOf(state.model) !== "chat") await switchMode(MODES[0]);
-      try { await onModelChange(model); } catch { /* the chat still opens with the current model */ }
-      await loadChats();
-      await openChat(chatId);
-    },
-  });
   const chatView = h("div", { class: "chat-view" }, scroller, h("div", { class: "composer-wrap" }, gptBar, composer, quota));
-  const main = h("main", { class: "main" }, header, modeBar, chatView, studio.el, videoStudio.el, musicStudio.el, photoStudio.el, battle.el);
-  function openBattle() {
-    toggleSidebar(false);
-    main.classList.add("battle-open");
-    main.classList.remove("bar-hidden");
-    battle.open();
-    renderModes();
-  }
-  function closeBattle() {
-    battle.close();
-    main.classList.remove("battle-open");
-    renderModes();
-  }
+  const main = h("main", { class: "main" }, header, modeBar, chatView, studio.el, videoStudio.el, musicStudio.el, photoStudio.el);
   // Shown only if the first load takes longer than a moment, so fast loads don't flash.
   const splash = h("div", { class: "boot-splash", hidden: true, role: "status", "aria-live": "polite" },
     h("div", { class: "boot-inner" },
@@ -844,7 +815,9 @@ export function renderApp(root, logout) {
       h("span", { class: "thinking-text" }, m.pendingLabel || "Thinking"),
       h("span", { class: "typing", "aria-hidden": "true" }, h("span"), h("span"), h("span"))));
     if (m.error) body.push(h("p", { class: "msg-error" }, m.error));
+    if (m.compare && !m.compare.resolved) body.push(compareBlock(m, { onPick: pickCompare, onSkip: (x) => pickCompare(x, null) }));
     if (m.text) body.push(markdown(m.showTranslated && m.translation ? m.translation.text : m.text));
+    if (m.compare?.resolved) body.push(compareReveal(m));
     if (m.image) body.push(h("div", { class: "media-wrap" },
       h("a", { href: m.image, target: "_blank", rel: "noopener", class: "gen-image" }, fadeImg(m.image, "Generated image")),
       saveButton(m.image, { className: "media-save", kind: "image" })));
@@ -1234,7 +1207,6 @@ export function renderApp(root, logout) {
 
   async function openChat(id) {
     toggleSidebar(false);
-    if (battle.isOpen()) closeBattle();
     state.chatId = id;
     renderChats();
     renderTitle();
@@ -1318,7 +1290,6 @@ export function renderApp(root, logout) {
 
   function newChat() {
     toggleSidebar(false);
-    if (battle.isOpen()) closeBattle();
     state.chatId = null;
     state.messages = [];
     renderChats();
@@ -1578,6 +1549,8 @@ export function renderApp(root, logout) {
     const docs = [...state.docs];
     const video = state.video;
     if (state.sending || (!text && !files.length && !docs.length && !video)) return;
+    // Moving on without picking keeps the answer that is already in the chat.
+    for (const m of state.messages) if (m.compare?.ready && !m.compare.resolved) pickCompare(m, null);
 
     setSending(true);
     const knownChats = new Set(state.chats.map(([id]) => id));
@@ -1616,9 +1589,13 @@ export function renderApp(root, logout) {
           reply.pending = false;
           reply.streaming = true;
           renderStreaming(reply);
-        })
+        }, (ev) => onCompareEvent(reply, ev))
         : await api.askText(state.chatId, text, null, null, webSearch && canWebSearch(), read);
-      if (res?.streamed) reply.model = res.model || (state.model === "auto" ? null : state.model);
+      if (res?.streamed && res.compare && reply.compare) {
+        reply.compare.ready = true;
+        reply.compare.default = res.default;
+        reply.model = res.model;
+      } else if (res?.streamed) reply.model = res.model || (state.model === "auto" ? null : state.model);
       else applyReply(reply, res);
       setTimeout(offerInstall, 1500);
     } catch (e) {
@@ -1730,9 +1707,49 @@ export function renderApp(root, logout) {
       const el = thread.children[state.messages.indexOf(m)];
       if (!el) return;   // another chat is open now
       const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
-      el.replaceWith(renderMessage(m));
+      // Three answers are updated in place, so a swipe between them on a phone isn't reset.
+      if (!(m.compare && updateCompare(m))) el.replaceWith(renderMessage(m));
       if (atBottom) scroller.scrollTop = scroller.scrollHeight;
     });
+  }
+
+  // ---------- compare answers ----------
+  function onCompareEvent(m, ev) {
+    if (ev.compare && !m.compare) {
+      m.compare = { id: ev.compare, slots: Array.from({ length: ev.slots || 3 }, () => ({ text: "", done: false, error: false })),
+        ready: false, default: null, models: null, picked: null, resolved: false, busy: false };
+      m.pending = false;
+      m.streaming = true;
+      renderStreaming(m);
+      return;
+    }
+    const s = m.compare?.slots[ev.slot];
+    if (!s) return;
+    if (ev.delta) s.text += ev.delta;
+    else if (ev.done) s.done = true;
+    else if (ev.error) s.error = true;
+    renderStreaming(m);
+  }
+
+  // slot null: keep the answer already stored (the user's model), just reveal the names.
+  async function pickCompare(m, slot) {
+    const c = m.compare;
+    if (!c || c.busy || c.resolved) return;
+    c.busy = true;
+    updateCompare(m);
+    let res = null;
+    try { res = await api.comparePick(c.id, slot); } catch (e) {
+      if (slot !== null && e?.status !== 404) { c.busy = false; updateCompare(m); toast(errorText(e)); return; }
+    }
+    const kept = res && slot !== null ? slot : c.default ?? c.slots.findIndex((x) => x.text);
+    c.models = res?.models || null;
+    c.picked = res ? slot : null;
+    c.resolved = true;
+    c.busy = false;
+    m.text = c.slots[kept]?.text || "";
+    if (res?.model) m.model = res.model;
+    const el = thread.children[state.messages.indexOf(m)];
+    if (el) el.replaceWith(renderMessage(m));
   }
 
   // Studio "Generate speech": a voice-model /ask_text call stored in the open chat.

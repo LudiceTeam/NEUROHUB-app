@@ -285,15 +285,25 @@ FREE_MODELS = [m for m in models if m != "auto" and m not in expensive_models an
 # Chat models web search works with: no premium models, no thinking models (they cost 4+ credits).
 WEB_SEARCH_MODELS = [m for m in models if m != "auto" and m not in expensive_models and model_credits(m) <= WEB_SEARCH_MAX_MODEL_CREDITS]
 
-# Model battle: one question, three answers side by side with the names hidden; the user picks the
-# best one and only then sees which model wrote what. Every answer costs what that model costs in the
-# chat (top models a Pro request each, the others their credits). Votes feed a public leaderboard.
-BATTLE_SIZE = 3
-BATTLE_LINEUP = ["openai/gpt-6.3-astra", "anthropic/claude-opus-4.6", "google/gemini-3-flash-preview"]
-# Free plan: three free models by default (a top model can be swapped in with the daily Pro request).
-BATTLE_FREE_LINEUP = ["openai/gpt-6-luna", "meta-llama/llama-4-maverick", "google/gemma-4-31b-it"]
-MAX_BATTLE_PROMPT = 4000
-BATTLE_MIN_GAMES = 5   # a model shows up on the leaderboard after this many voted battles
+# Compare answers: now and then a chat question gets three answers side by side instead of one (the
+# user's model and two others, names hidden); the user keeps the best and then sees who wrote what.
+# It costs the user one normal answer; the two extra answers are on us, so they come from COMPARE_POOL
+# (well-known, cheap models) and it happens rarely. The votes are kept for a model leaderboard.
+COMPARE_ENABLED = True
+COMPARE_CHANCE = 0.12              # of the messages that qualify
+COMPARE_COOLDOWN_MINUTES = 30      # at most one comparison per this many minutes
+COMPARE_DAILY = 4                  # and this many a day
+COMPARE_MIN_CHARS = 25             # "hi" or "thanks" isn't worth comparing
+COMPARE_MAX_CHARS = 2000
+COMPARE_POOL = [
+    "google/gemini-3-flash-preview",
+    "openai/gpt-6-luna",
+    "openai/gpt-5.4-mini",
+    "meta-llama/llama-4-maverick",
+    "moonshotai/kimi-k2.5",
+    "mistralai/mistral-small-2603",
+]
+COMPARE_MIN_GAMES = 5              # a model shows up on the leaderboard after this many votes
 
 
 image_generation_models = [

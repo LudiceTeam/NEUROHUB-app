@@ -2616,128 +2616,6 @@ button.promo-banner:hover { background: color-mix(in srgb, var(--accent) 16%, va
   .mode-btn:hover { background: none; }
 }
 
-/* ---------- model battle: three blind answers side by side ---------- */
-.battle { display: none; flex: 1; flex-direction: column; min-height: 0; }
-.main.battle-open .battle:not([hidden]) { display: flex; }
-.main.battle-open .chat-view, .main.battle-open .tts, .main.battle-open .vs { display: none !important; }
-.battle-btn .icon { color: var(--accent); }
-.battle-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
-.battle-title { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--display); font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
-.battle-title .icon { color: var(--accent); width: 19px; height: 19px; }
-.battle-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.battle-tabs { display: flex; padding: 3px; border-radius: 999px; background: var(--bg-soft); }
-.battle-tab { border: 0; background: transparent; padding: 6px 14px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 500; transition: background .15s, color .15s; }
-.battle-tab.on { background: var(--bg-elev); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, .08); }
-.battle-scroll { flex: 1; overflow-y: auto; padding: 20px 16px 28px; }
-.battle-body { max-width: 1240px; margin: 0 auto; }
-.battle-foot[hidden] { display: none; }
-.battle-cost { margin-top: 6px; text-align: center; font-size: 12.5px; color: var(--muted); }
-.battle-start {
-  display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; border-radius: 999px; padding: 9px 16px;
-  background: var(--accent); color: var(--accent-text); font-weight: 600; font-size: 14px;
-  transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), opacity .15s;
-}
-.battle-start .icon { width: 16px; height: 16px; }
-.battle-start:hover:not(:disabled) { transform: translateY(-1px); }
-.battle-start:disabled { opacity: .5; cursor: default; }
-
-.battle-intro { max-width: 680px; margin: 5vh auto 0; text-align: center; }
-.battle-badge {
-  width: 68px; height: 68px; margin: 0 auto 16px; display: grid; place-items: center; border-radius: 22px; color: #fff;
-  background: linear-gradient(135deg, #7c6cf6, #4b3fc0); box-shadow: 0 14px 34px color-mix(in srgb, #7c6cf6 35%, transparent);
-  animation: battle-pop .6s cubic-bezier(.3, 1.6, .5, 1) both;
-}
-.battle-badge .icon { width: 32px; height: 32px; }
-.battle-intro h1 { font-family: var(--display); font-weight: 600; font-size: 32px; letter-spacing: -.02em; margin: 0 0 8px; }
-.battle-intro p { color: var(--muted); margin: 0 auto; max-width: 520px; line-height: 1.5; }
-.battle-lineup { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 22px 0 16px; }
-.battle-slot {
-  position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px 7px 8px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--border); background: var(--bg-elev); font-size: 14px; font-weight: 500; transition: border-color .15s, transform .15s;
-}
-.battle-slot:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); transform: translateY(-1px); }
-.battle-slot > .icon { width: 14px; height: 14px; color: var(--muted); }
-.battle-slot select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.battle-pro { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.battle-slot-skel { width: 150px; height: 38px; border-radius: 999px; }
-.battle-examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-
-.battle-question { display: flex; justify-content: flex-end; margin-bottom: 16px; }
-.battle-question .bubble { max-width: 720px; padding: 10px 14px; border-radius: 16px; background: var(--user-bubble); white-space: pre-wrap; }
-.battle-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.battle-card {
-  display: flex; flex-direction: column; min-height: 240px; border-radius: 18px; border: 1px solid var(--border); background: var(--bg-elev);
-  box-shadow: var(--shadow); transition: border-color .3s, box-shadow .3s, opacity .3s, transform .3s;
-}
-.battle-card.enter { animation: battle-in .45s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 70ms); }
-.battle-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
-.battle-who { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
-.battle-who strong { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.battle-letter { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--bg-soft); font-weight: 700; font-size: 13px; }
-.battle-card-body { flex: 1; padding: 14px 16px; font-size: 15px; line-height: 1.55; min-width: 0; }
-.battle-card-foot { padding: 12px 14px; border-top: 1px solid var(--border); }
-.battle-card-foot:empty { display: none; }
-.battle-card-foot .btn { width: 100%; justify-content: center; }
-.battle-card.streaming .md > :last-child::after {
-  content: ""; display: inline-block; width: .5em; height: 1.05em; margin-left: 2px; vertical-align: -.15em;
-  border-radius: 2px; background: var(--accent); animation: caret 1s steps(2, start) infinite;
-}
-.battle-card.revealed .battle-who { animation: battle-flip .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 90ms); }
-.battle-card.winner {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 24px 60px color-mix(in srgb, var(--accent) 18%, transparent);
-  animation: battle-win .6s cubic-bezier(.3, 1.6, .5, 1) both;
-}
-.battle-card.lost { opacity: .72; }
-.battle-crown {
-  display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
-  color: var(--accent-text); background: var(--accent); animation: battle-pop .5s .25s cubic-bezier(.3, 1.6, .5, 1) both;
-}
-.battle-crown .icon { width: 13px; height: 13px; }
-.battle-dots { display: none; }
-.battle-skip { display: block; margin: 18px auto 0; border: 0; background: none; color: var(--muted); font-size: 13.5px; text-decoration: underline; text-underline-offset: 3px; }
-.battle-after { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 22px; animation: battle-in .4s .3s both; }
-
-.battle-board { max-width: 660px; margin: 4vh auto 0; text-align: center; }
-.battle-board h2 { font-family: var(--display); font-weight: 600; font-size: 26px; letter-spacing: -.02em; margin: 0 0 6px; }
-.battle-rank { list-style: none; padding: 0; margin: 22px 0; text-align: left; }
-.battle-rank li {
-  display: grid; grid-template-columns: 26px 28px minmax(0, 1fr) minmax(70px, 140px) 64px; align-items: center; gap: 10px;
-  padding: 12px 6px; border-bottom: 1px solid var(--border); animation: battle-in .4s both; animation-delay: calc(var(--i) * 50ms);
-}
-.battle-place { font-weight: 700; color: var(--muted); text-align: center; }
-.battle-rank li:nth-child(-n + 3) .battle-place { color: var(--accent); }
-.battle-rank-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.battle-rank-bar { height: 8px; border-radius: 4px; background: var(--bg-soft); overflow: hidden; }
-.battle-rank-bar span { display: block; height: 100%; border-radius: 4px; background: var(--accent); animation: battle-bar .8s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left; }
-.battle-rank-num { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.battle-rank-num small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap; }
-.battle-empty { color: var(--muted); padding: 28px 0; }
-
-@keyframes battle-in { from { opacity: 0; transform: translateY(12px); } }
-@keyframes battle-pop { from { opacity: 0; transform: scale(.6); } }
-@keyframes battle-flip { from { opacity: 0; transform: rotateX(90deg); } }
-@keyframes battle-win { 40% { transform: scale(1.025); } }
-@keyframes battle-bar { from { transform: scaleX(0); } }
-
-@media (max-width: 640px) {
-  .battle-scroll { padding: 14px 12px 20px; }
-  .battle-intro { margin-top: 2vh; }
-  .battle-intro h1 { font-size: 25px; }
-  .battle-tab { padding: 6px 11px; font-size: 13px; }
-  /* Phones: the three answers are cards you swipe through. */
-  .battle-grid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -12px; padding: 0 12px 4px; scrollbar-width: none; }
-  .battle-grid::-webkit-scrollbar { display: none; }
-  .battle-card { flex: 0 0 86%; scroll-snap-align: center; }
-  .battle-dots { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
-  .battle-dots a { padding: 4px 10px; border-radius: 999px; background: var(--bg-soft); color: var(--muted); font-size: 12.5px; text-decoration: none; }
-  .battle-rank li { grid-template-columns: 22px 26px minmax(0, 1fr) 80px; }
-  .battle-rank-bar { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .battle *, .battle *::after { animation: none !important; transition: none !important; }
-}
-
 /* ---------- «Clip in a minute»: entry card in the video studio and its dialog ---------- */
 .clip-cta {
   position: relative; display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 16px; padding: 12px 14px; text-align: left; cursor: pointer;
@@ -2836,3 +2714,66 @@ button.promo-banner:hover { background: color-mix(in srgb, var(--accent) 16%, va
 @keyframes gpt-bar-in { from { opacity: 0; transform: translateY(6px); } }
 .gpt-bar.leaving { opacity: 0; transform: translateY(6px); transition: opacity .2s .08s, transform .2s .08s; }
 @media (prefers-reduced-motion: reduce) { .gpt-switch, .gpt-switch-knob, .gpt-bar { transition: none; animation: none; } }
+
+/* ---------- compare answers: now and then three answers in the chat, the user keeps the best ---------- */
+.cmp { margin-top: 2px; }
+.cmp.enter { animation: cmp-in .45s cubic-bezier(.2, .8, .2, 1) both; }
+.cmp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.cmp-badge {
+  width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 11px; color: #fff;
+  background: linear-gradient(135deg, #7c6cf6, #4b3fc0); box-shadow: 0 6px 18px color-mix(in srgb, #7c6cf6 30%, transparent);
+}
+.cmp-badge .icon { width: 18px; height: 18px; }
+.cmp-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cmp-head-text strong { font-family: var(--display); font-weight: 600; font-size: 16px; letter-spacing: -.01em; }
+.cmp-head-text small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.cmp-skip { flex: none; border: 0; background: none; color: var(--muted); font-size: 13px; padding: 6px 8px; border-radius: 8px; }
+.cmp-skip:hover { color: var(--text); background: var(--bg-soft); }
+.cmp-skip[hidden] { display: none; }
+.cmp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.cmp-card {
+  display: flex; flex-direction: column; min-width: 0; border-radius: 16px; border: 1px solid var(--border); background: var(--bg-elev);
+  transition: border-color .2s, box-shadow .2s;
+}
+.cmp-card:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.cmp-card-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.cmp-letter { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 7px; background: var(--bg-soft); font-weight: 700; font-size: 12px; }
+.cmp-card-body { flex: 1; padding: 12px 14px; font-size: 14.5px; line-height: 1.55; min-width: 0; max-height: 420px; overflow-y: auto; }
+.cmp-card.streaming .md > :last-child::after {
+  content: ""; display: inline-block; width: .5em; height: 1.05em; margin-left: 2px; vertical-align: -.15em;
+  border-radius: 2px; background: var(--accent); animation: caret 1s steps(2, start) infinite;
+}
+.cmp-failed { color: var(--muted); margin: 0; }
+.cmp-card-foot { padding: 10px 12px; border-top: 1px solid var(--border); }
+.cmp-pick { width: 100%; justify-content: center; }
+.cmp-pick:not(:disabled):hover { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.cmp-dots { display: none; }
+.cmp-reveal {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; padding: 8px 10px; border-radius: 12px;
+  background: var(--bg-soft); color: var(--muted); font-size: 12.5px; animation: cmp-in .4s cubic-bezier(.2, .8, .2, 1) both;
+}
+.cmp-reveal > .icon { width: 14px; height: 14px; color: var(--accent); }
+.cmp-reveal-model { display: inline-flex; align-items: center; gap: 5px; }
+.cmp-reveal-model strong { color: var(--text); font-weight: 600; }
+.cmp-reveal-model .model-mark { width: 16px; height: 16px; }
+.cmp-reveal-model.other { opacity: .8; }
+@keyframes cmp-in { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 760px) {
+  /* Phones: the three answers are cards you swipe through. */
+  .cmp-grid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 8px; margin: 0 -12px; padding: 0 12px 4px; scrollbar-width: none; }
+  .cmp-grid::-webkit-scrollbar { display: none; }
+  .cmp-card { flex: 0 0 86%; scroll-snap-align: center; }
+  .cmp-card-body { max-height: 52vh; }
+  .cmp-dots { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
+  .cmp-dots button { min-width: 28px; padding: 3px 9px; border: 0; border-radius: 999px; background: var(--bg-soft); color: var(--muted); font-size: 12px; font-weight: 600; }
+  .cmp-dots button.on { background: var(--accent); color: var(--accent-text); }
+  .cmp-head-text small { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .cmp.enter, .cmp-reveal { animation: none; } }
+/* Wide screens: the three answers get more room than the 780px column, centred on the chat. */
+.scroller { container-type: inline-size; }
+@media (min-width: 1000px) {
+  .cmp { --cmp-w: min(1140px, calc(100cqw - 48px)); width: var(--cmp-w); margin-left: calc((100% - var(--cmp-w)) / 2); }
+}
+/* While the three answers are on screen the block has its own badge: no avatar or model line next to it. */
+.msg:has(> .msg-body > .cmp) > .avatar, .msg-body:has(> .cmp) > .msg-model { display: none; }

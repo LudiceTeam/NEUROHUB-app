@@ -1,7 +1,13 @@
-"""Model battles in Redis: each battle for a day (so the user can vote and carry the winner into a chat)
-and the all-time votes behind the public leaderboard."""
+"""Answer comparisons in Redis: each one for a day (so the user can still pick the best answer),
+how often a user gets one, and the all-time votes behind the model leaderboard."""
 import json
+import logging
+import random
+from datetime import date
+
 import redis.asyncio as redis
+
+logger = logging.getLogger(__name__)
 
 r = redis.Redis(host="localhost", port=6379, decode_responses=True)
 
@@ -41,3 +47,22 @@ async def leaderboard() -> tuple[list, int]:
     votes = int(await r.get(VOTES_KEY) or 0)
     rows = [{"model": m, "games": int(g), "wins": int(wins.get(m, 0))} for m, g in games.items()]
     return rows, votes
+
+
+async def compare_due(user_id:str, chance:float, cooldown_minutes:int, daily:int) -> bool:
+    """Whether this message gets three answers: by chance, at most once per cooldown and `daily` times a day.
+    Any Redis trouble means no comparison (the chat answers as usual)."""
+    if random.random() >= chance:
+        return False
+    try:
+        day_key = f"compare:day:{user_id}:{date.today().isoformat()}"
+        if int(await r.get(day_key) or 0) >= daily:
+            return False
+        if not await r.set(f"compare:cool:{user_id}", "1", nx = True, ex = cooldown_minutes * 60):
+            return False
+        await r.incr(day_key)
+        await r.expire(day_key, 26 * 3600)
+        return True
+    except Exception:
+        logger.warning("COMPARE: redis unavailable", exc_info = True)
+        return False

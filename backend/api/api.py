@@ -26,7 +26,7 @@ from backend.database.jwt_database.jwt_core import create_refresh_token_db,get_u
 from backend.database.email_code_db.email_core import create_code,check_code
 from backend.database.chats_database.chats_core import create_chat,delete_chat,get_user_chats,update_chat_last_message_date,get_chats_order,add_chat_to_folder,get_folder_chats,delete_folder,delete_chat_from_folder,update_chat_name,get_chat_name,pin_unpin_chat,get_pinned_chats_order
 from backend.database.ai_choose_db.ai_core import create_default_user_model_name,get_user_model_name,change_user_model_name
-from backend.database.messages_database.messages_core import get_user_chat_list,create_message,get_chat_messages,get_chat_first_message,delete_chat_messages,get_chat_messages_for_front_end,count_model_messages,get_today_models_usage,get_total_models_usage,get_chat_messages_2,update_image_response_url,set_message_response,get_all_generated_images
+from backend.database.messages_database.messages_core import get_user_chat_list,create_message,get_chat_messages,get_chat_first_message,delete_chat_messages,get_chat_messages_for_front_end,count_model_messages,get_today_models_usage,get_total_models_usage,get_chat_messages_2,update_image_response_url,set_message_response,set_message_model,get_all_generated_images
 from backend.database.apple_notification_log.apple_core import create_new_log,is_notification_exists
 from backend.database.transaction_db.transaction_core import create_new_trasacrion,is_transaction_exists,get_user_by_original_transaction_id,update_transaction
 from backend.database.stats_db.stats_core import write_models_stats,get_date_last_update,get_models_stats
@@ -40,7 +40,7 @@ from backend.api.psw_hash import encrypt,decrypt
 from backend.database.model_stats_redis.redis_cli import RedisClient
 from backend.api.redis_lock import check_login_limit,register_failed_login,reset_login_limit
 from backend.api import battle_store
-from backend.api.config import BATTLE_SIZE,BATTLE_LINEUP,BATTLE_FREE_LINEUP,MAX_BATTLE_PROMPT,BATTLE_MIN_GAMES
+from backend.api.config import COMPARE_ENABLED,COMPARE_CHANCE,COMPARE_COOLDOWN_MINUTES,COMPARE_DAILY,COMPARE_MIN_CHARS,COMPARE_MAX_CHARS,COMPARE_POOL,COMPARE_MIN_GAMES
 from backend.api.config import CLIP_MODEL_ID,CLIP_MUSIC_MODEL,CLIP_VIDEO_MODEL,CLIP_VIDEO_RESOLUTION,CLIP_SCENES,CLIP_SCENE_SECONDS,CLIP_PLANNER_MODEL,CLIP_PLANS,CLIP_WATERMARK,MAX_CLIP_PROMPT
 from backend.api import clip as clip_kit
 from backend.database.streak_db.streak_core import create_user_streak,plus_one_streak_day,reset_streak,get_user_streak_data,migrate_streak_table,write_record,resume_streak,refil_resumes,get_user_restores
@@ -2759,6 +2759,14 @@ async def ask_text_handler(request:Request,req:AskText,user_data_jwt:dict = Depe
             if not await plus_one_streak_day(user_id = user_id):
                 await reset_streak(user_id = user_id)
 
+        # Now and then a question gets three answers side by side (see COMPARE_* in config.py).
+        if (req.stream and not web_search and COMPARE_ENABLED and not req.files and user_model in models
+                and COMPARE_MIN_CHARS <= len((req.request or "").strip()) <= COMPARE_MAX_CHARS
+                and await battle_store.compare_due(user_id, COMPARE_CHANCE, COMPARE_COOLDOWN_MINUTES, COMPARE_DAILY)):
+            rivals = compare_rivals(user_model)
+            if len(rivals) == 2:
+                return compare_stream(user_id, chat_id, message_text, promt, user_model, rivals, credits)
+
         # Web search adds its sources after the answer, so it stays a single response.
         if req.stream and not web_search:
             async def events():
@@ -2831,237 +2839,146 @@ async def ask_text_handler(request:Request,req:AskText,user_data_jwt:dict = Depe
         raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR,detail = "Server error")
 
 
-# --- MODEL BATTLE ---
+# --- COMPARE ANSWERS: now and then three answers side by side, the user keeps the best ---
 
-class BattleStart(BaseModel):
-    request:str
-    models:Optional[List[str]] = None   # three different chat models; the plan's lineup when missing
-
-
-class BattleVote(BaseModel):
-    battle_id:str
-    winner:Optional[int] = None   # slot of the best answer; None just reveals the models without a vote
+def vendor_of(model:str) -> str:
+    return model.split("/", 1)[0]
 
 
-class BattleContinue(BaseModel):
-    battle_id:str
-    slot:int
+def compare_rivals(user_model:str) -> List[str]:
+    """Two models from COMPARE_POOL to answer next to the user's model: other makers, not the same twice."""
+    pool = [m for m in COMPARE_POOL if m in models and vendor_of(m) != vendor_of(user_model)]
+    random.shuffle(pool)
+    picked:List[str] = []
+    for m in pool:
+        if all(vendor_of(m) != vendor_of(x) for x in picked):
+            picked.append(m)
+        if len(picked) == 2:
+            break
+    return picked
 
 
-def battle_models_for(paid:bool) -> List[str]:
-    return [m for m in models if m != "auto" and (paid or free_model_allowed(m))]
+def compare_stream(user_id:str, chat_id:str, message_text:str, promt, user_model:str, rivals:List[str], credits:int):
+    """Streams three answers (blind, shuffled). When they're in, the user's model answer (or the first that
+    arrived) is stored in the chat as the reply and charged as one normal answer; /compare/pick then swaps
+    in the answer the user liked best."""
+    compare_id = str(uuid.uuid4())
+    lineup = [user_model, *rivals]
+    random.shuffle(lineup)
+    answers = ["" for _ in lineup]
+    ok = [False for _ in lineup]
+    key = os.getenv("HASH_MESSAGES_KEY")
 
-
-def battle_lineup(requested:List[str] | None, paid:bool) -> List[str]:
-    lineup = [newest_model(m) for m in (requested or (BATTLE_LINEUP if paid else BATTLE_FREE_LINEUP))]
-    allowed = battle_models_for(True)
-    if len(lineup) != BATTLE_SIZE or len(set(lineup)) != BATTLE_SIZE or any(m not in allowed for m in lineup):
-        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Pick three different chat models")
-    if not paid and any(not free_model_allowed(m) for m in lineup):
-        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Upgrade required")
-    return lineup
-
-
-def battle_cost(lineup:List[str]) -> tuple[int, int]:
-    """(Pro requests, daily credits) for one battle with these models."""
-    pro = sum(1 for m in lineup if m in expensive_models)
-    credits = sum(model_credits(m) for m in lineup if m not in expensive_models)
-    return pro, credits
-
-
-@app.get("/battle/config")
-@limiter.limit("30/minute")
-async def battle_config_handler(request:Request, user_data:dict = Depends(get_current_user)):
-    """The default lineup and what each model costs, so the page can show the price before the battle."""
-    try:
-        await check_ban(user_data["user_id"])
-        state = await get_user_state(user_data["user_id"])
-        paid = has_paid_plan(state or {})
-        allowed = battle_models_for(paid)
-        return {
-            "lineup": BATTLE_LINEUP if paid else BATTLE_FREE_LINEUP,
-            "models": allowed,
-            "pro": [m for m in allowed if m in expensive_models],
-            "credits": {m: model_credits(m) for m in allowed if m not in expensive_models},
-        }
-    except HTTPException:
-        raise
-    except Exception:
-        logger.exception("BATTLE CONFIG ERROR")
-        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
-
-
-@app.post("/battle/start")
-@limiter.limit("10/minute")
-async def battle_start_handler(request:Request, req:BattleStart, user_data:dict = Depends(get_current_user)):
-    """Three models answer the same question at once, in random order and without names.
-    Server-sent events: {"battle_id"}, then {"slot", "delta"}…, {"slot", "done"} or {"slot", "error"}
-    for each answer, and {"done"} at the end. Only the answers that came are charged."""
-    try:
-        user_id = user_data["user_id"]
-        await check_ban(user_id)
-        text = (req.request or "").strip()
-        if not text:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Nothing to ask")
-        if len(text) > MAX_BATTLE_PROMPT:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Text is too long")
-        await refil_all_requests(user_id)
-        state = await get_user_state(user_id)
-        if not state:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Account not found")
-        lineup = battle_lineup(req.models, has_paid_plan(state))
-        pro, credits = battle_cost(lineup)
-        if (state.get("requests") or 0) < credits:
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Doesnt have requests" if (state.get("requests") or 0) <= 0 else "Not enough credits")
-        # Pro requests are taken up front (two battles at once can't both spend the last one)
-        # and given back for answers that fail.
-        if pro and not await take_premium_requests(user_id, pro):
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "No premium requests left")
-
-        slots = random.sample(lineup, len(lineup))
-        prompt = generate_main_promt(
-            current_chat_messages = [],
-            user_facts = await get_user_fact(user_id = user_id),
-            current_message = text,
+    async def settle() -> tuple[int, str] | None:
+        arrived = [i for i, text in enumerate(answers) if ok[i] or text.strip()]
+        if not arrived:
+            return None
+        default = lineup.index(user_model) if lineup.index(user_model) in arrived else arrived[0]
+        model = lineup[default]
+        if model in expensive_models:
+            await minus_one_req_nano(user_id)
+        else:
+            await minus_requests(user_id, credits if model == user_model else model_credits(model))
+        message_id = await create_message(
+            user_id = user_id, chat_id = chat_id,
+            message = encrypt(message_text, key), response = encrypt(answers[default].strip(), key), model_name = model,
         )
-        battle_id = str(uuid.uuid4())
-    except HTTPException:
-        raise
-    except Exception:
-        logger.exception("BATTLE START ERROR")
-        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
-
-    answers = [""] * len(slots)
-    settled = False
-
-    async def settle():
-        nonlocal settled
-        if settled:
-            return
-        settled = True
-        ok = [bool(a.strip()) for a in answers]
-        refund = sum(1 for i, m in enumerate(slots) if m in expensive_models and not ok[i])
-        spent = sum(model_credits(m) for i, m in enumerate(slots) if m not in expensive_models and ok[i])
-        if refund:
-            await refund_premium_requests(user_id, refund)
-        if spent:
-            await minus_requests(user_id, spent)
-        if any(ok):
-            key = os.getenv("HASH_MESSAGES_KEY")
-            await battle_store.save_battle(battle_id, {
-                "user_id": user_id,
-                "request": encrypt(text, key),
-                "models": slots,
-                "answers": [encrypt(a.strip(), key) if ok[i] else "" for i, a in enumerate(answers)],
-                "ok": ok,
-            })
-            await write_record(user_id = user_id)
-            if not await plus_one_streak_day(user_id = user_id):
-                await reset_streak(user_id = user_id)
+        await battle_store.save_battle(compare_id, {
+            "user_id": user_id, "message_id": message_id, "models": lineup, "default": default,
+            "ok": [bool(answers[i].strip()) for i in range(len(lineup))],
+            "answers": [encrypt(a.strip(), key) if a.strip() else "" for a in answers],
+        })
+        await update_chat_last_message_date(chat_id)
+        await write_record(user_id = user_id)
+        if not await plus_one_streak_day(user_id = user_id):
+            await reset_streak(user_id = user_id)
+        return default, model
 
     async def events():
-        queue: asyncio.Queue = asyncio.Queue()
+        queue:asyncio.Queue = asyncio.Queue()
 
-        async def run(slot:int, model:str):
+        async def run(slot:int):
             try:
-                async for piece in stream_chat_gpt(prompt, model):
+                async for piece in stream_chat_gpt(promt, lineup[slot]):
                     answers[slot] += piece
                     await queue.put({"slot": slot, "delta": piece})
+                ok[slot] = bool(answers[slot].strip())
             except Exception:
-                logger.exception("BATTLE STREAM ERROR")
-            await queue.put({"slot": slot, "done": True} if answers[slot].strip() else {"slot": slot, "error": "Error while generating"})
+                logger.exception("COMPARE STREAM ERROR")
+            await queue.put({"slot": slot, "done": True} if ok[slot] else {"slot": slot, "error": True})
 
-        tasks = [asyncio.create_task(run(i, m)) for i, m in enumerate(slots)]
+        yield sse({"compare": compare_id, "slots": len(lineup)})
+        tasks = [asyncio.create_task(run(i)) for i in range(len(lineup))]
         try:
-            yield sse({"battle_id": battle_id, "slots": len(slots)})
-            left = len(slots)
-            while left:
+            finished = 0
+            while finished < len(tasks):
                 event = await queue.get()
                 if "delta" not in event:
-                    left -= 1
+                    finished += 1
                 yield sse(event)
         except asyncio.CancelledError:
-            # The page was closed mid-battle: keep (and charge for) what the models already wrote.
             for task in tasks:
                 task.cancel()
             await asyncio.shield(settle())
             raise
         try:
-            await settle()
+            result = await settle()
         except Exception:
-            logger.exception("BATTLE SAVE ERROR")
-        yield sse({"done": True})
+            logger.exception("COMPARE SAVE ERROR")
+            result = None
+        if result is None:
+            yield sse({"error": "Error while generating"})
+            return
+        default, model = result
+        yield sse({"done": True, "model": model, "compare": compare_id, "default": default})
 
     return StreamingResponse(events(), media_type = "text/event-stream",
         headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-async def own_battle(battle_id:str, user_id:str) -> dict:
-    battle = await battle_store.load_battle(battle_id)
-    if not battle or battle.get("user_id") != user_id:
-        raise HTTPException(status_code = status.HTTP_404_NOT_FOUND, detail = "Battle not found")
-    return battle
+class ComparePick(BaseModel):
+    compare_id:str
+    slot:Optional[int] = None   # None: keep the answer already in the chat, just show the names
 
 
-@app.post("/battle/vote")
+@app.post("/compare/pick")
 @limiter.limit("30/minute")
-async def battle_vote_handler(request:Request, req:BattleVote, user_data:dict = Depends(get_current_user)):
-    """Reveals the models. The first call of a battle counts as its vote (if it names a winner and all
-    three answered), so the leaderboard gets one vote per battle."""
-    try:
-        battle = await own_battle(req.battle_id, user_data["user_id"])
-        if req.winner is not None and not (0 <= req.winner < len(battle["models"]) and battle["ok"][req.winner]):
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Bad vote")
-        if await battle_store.claim_vote(req.battle_id) and req.winner is not None and all(battle["ok"]):
-            await battle_store.record_vote(battle["models"], battle["models"][req.winner])
-        return {"models": battle["models"]}
-    except HTTPException:
-        raise
-    except Exception:
-        logger.exception("BATTLE VOTE ERROR")
-        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
-
-
-@app.post("/battle/continue")
-@limiter.limit("20/minute")
-async def battle_continue_handler(request:Request, req:BattleContinue, user_data:dict = Depends(get_current_user)):
-    """A new chat with the question and the chosen answer, to go on talking with that model."""
+async def compare_pick_handler(request:Request, req:ComparePick, user_data:dict = Depends(get_current_user)):
     try:
         user_id = user_data["user_id"]
-        battle = await own_battle(req.battle_id, user_id)
-        if not (0 <= req.slot < len(battle["models"]) and battle["ok"][req.slot]):
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Bad answer")
-        chat_id = await create_chat(user_id)
-        model = battle["models"][req.slot]
-        await create_message(
-            user_id = user_id,
-            chat_id = chat_id,
-            message = battle["request"],
-            response = battle["answers"][req.slot],
-            model_name = model,
-        )
-        await update_chat_last_message_date(chat_id)
-        return {"chat_id": chat_id, "model": model}
+        data = await battle_store.load_battle(req.compare_id)
+        if not data or data.get("user_id") != user_id:
+            raise HTTPException(status_code = status.HTTP_404_NOT_FOUND, detail = "This comparison has expired")
+        slot = req.slot
+        if slot is not None and (not 0 <= slot < len(data["models"]) or not data["ok"][slot]):
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Pick an answer that arrived")
+        if slot is not None and await battle_store.claim_vote(req.compare_id):
+            if slot != data["default"]:
+                await set_message_response(data["message_id"], decrypt(data["answers"][slot], os.getenv("HASH_MESSAGES_KEY")))
+                await set_message_model(data["message_id"], data["models"][slot])
+            if all(data["ok"]):
+                await battle_store.record_vote(data["models"], data["models"][slot])
+        return {"models": data["models"], "model": data["models"][slot if slot is not None else data["default"]]}
     except HTTPException:
         raise
     except Exception:
-        logger.exception("BATTLE CONTINUE ERROR")
+        logger.exception("COMPARE PICK ERROR")
         raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
 
 
-@app.get("/battle/leaderboard")
+@app.get("/compare/leaderboard")
 @limiter.limit("30/minute")
-async def battle_leaderboard_handler(request:Request, user_data:dict = Depends(get_current_user)):
-    """Models by share of battles won (smoothed, so a model with 2 wins out of 2 doesn't top the list)."""
+async def compare_leaderboard_handler(request:Request, user_data:dict = Depends(get_current_user)):
+    """Which model users pick most often: [{model, wins, games, rate}], best first."""
     try:
         rows, votes = await battle_store.leaderboard()
-        rows = [r for r in rows if r["games"] >= BATTLE_MIN_GAMES]
-        for row in rows:
-            row["rate"] = round(row["wins"] / row["games"], 4)
+        rows = [r for r in rows if r["games"] >= COMPARE_MIN_GAMES]
+        for r in rows:
+            r["rate"] = round(r["wins"] / r["games"], 4)
         rows.sort(key = lambda r: (r["wins"] + 1) / (r["games"] + 3), reverse = True)
         return {"models": rows, "votes": votes}
     except Exception:
-        logger.exception("BATTLE LEADERBOARD ERROR")
+        logger.exception("COMPARE LEADERBOARD ERROR")
         raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
 
 

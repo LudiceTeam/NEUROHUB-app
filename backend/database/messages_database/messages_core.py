@@ -345,5 +345,14 @@ async def set_message_response(message_id:str,text:str):
                 logger.exception("MESSAGES SQL ERROR")
 
 
-
-
+async def set_message_model(message_id:str, model_name:str):
+    """Which model a stored answer came from (a compared answer the user picked instead of the first one)."""
+    async with AsyncSession(async_engine) as conn:
+        async with conn.begin():
+            try:
+                stmt = messages_table.update().where(
+                    messages_table.c.message_id == message_id
+                ).values(model_name = model_name)
+                await conn.execute(stmt)
+            except Exception:
+                logger.exception("MESSAGES SQL ERROR")
