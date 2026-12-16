@@ -2770,10 +2770,10 @@ button.promo-banner:hover { background: color-mix(in srgb, var(--accent) 16%, va
   .cmp-head-text small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .cmp.enter, .cmp-reveal { animation: none; } }
-/* Wide screens: the three answers get more room than the 780px column, centred on the chat. */
-.scroller { container-type: inline-size; }
+/* Wide screens: the three answers get more room than the 780px column, centred on the chat
+   (the chat area is the window minus the sidebar). */
 @media (min-width: 1000px) {
-  .cmp { --cmp-w: min(1140px, calc(100cqw - 48px)); width: var(--cmp-w); margin-left: calc((100% - var(--cmp-w)) / 2); }
+  .cmp { --cmp-w: min(1140px, calc(100vw - var(--sidebar-w, 0px) - 64px)); width: var(--cmp-w); margin-left: calc((100% - var(--cmp-w)) / 2); }
 }
 /* While the three answers are on screen the block has its own badge: no avatar or model line next to it. */
 .msg:has(> .msg-body > .cmp) > .avatar, .msg-body:has(> .cmp) > .msg-model { display: none; }

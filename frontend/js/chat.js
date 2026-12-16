@@ -1585,12 +1585,13 @@ export function renderApp(root, logout) {
         ? await api.askPhoto(state.chatId, text, files, webSearch && canWebSearch(), read)
         : streaming
         ? await api.askTextStream(state.chatId, text, read, (piece) => {
-          reply.text = (reply.text || "") + piece;
+          reply.full = (reply.full || "") + piece;
           reply.pending = false;
           reply.streaming = true;
-          renderStreaming(reply);
+          typeOut(reply);
         }, (ev) => onCompareEvent(reply, ev))
         : await api.askText(state.chatId, text, null, null, webSearch && canWebSearch(), read);
+      if (reply.full) await typed(reply);   // let the typing catch up before the answer is finished
       if (res?.streamed && res.compare && reply.compare) {
         reply.compare.ready = true;
         reply.compare.default = res.default;
@@ -1599,6 +1600,7 @@ export function renderApp(root, logout) {
       else applyReply(reply, res);
       setTimeout(offerInstall, 1500);
     } catch (e) {
+      if (reply.full) { reply.typingStop = true; reply.text = reply.full; }
       reply.error = errorText(e);
       // Out of Pro requests: the cheapest way on is a pack, right here.
       if (/No premium requests|Upgrade required/.test(e?.message || "")) openOffer(state.profile, "pro");
@@ -1704,13 +1706,47 @@ export function renderApp(root, logout) {
     if (streamFrame) return;
     streamFrame = requestAnimationFrame(() => {
       streamFrame = 0;
-      const el = thread.children[state.messages.indexOf(m)];
-      if (!el) return;   // another chat is open now
-      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
-      // Three answers are updated in place, so a swipe between them on a phone isn't reset.
-      if (!(m.compare && updateCompare(m))) el.replaceWith(renderMessage(m));
-      if (atBottom) scroller.scrollTop = scroller.scrollHeight;
+      paintStreaming(m);
     });
+  }
+  function paintStreaming(m) {
+    const el = thread.children[state.messages.indexOf(m)];
+    if (!el) return;   // another chat is open now
+    const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+    // Three answers are updated in place, so a swipe between them on a phone isn't reset.
+    if (!(m.compare && updateCompare(m))) el.replaceWith(renderMessage(m));
+    if (atBottom) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  // Typing: models send text in uneven bursts (a word, then half a paragraph). The answer is shown at an
+  // even pace instead, a few letters a frame, speeding up when it falls behind so it never lags much.
+  function typeOut(m) {
+    if (m.typing) return;
+    m.typing = true;
+    const step = () => {
+      const full = m.full || "";
+      const shown = (m.text || "").length;
+      const backlog = full.length - shown;
+      if (backlog <= 0 || m.typingStop) {
+        m.typing = false;
+        const done = m.onTyped;
+        m.onTyped = null;
+        done?.();
+        return;
+      }
+      let end = shown + Math.max(2, Math.ceil(backlog / 16));
+      if (end < full.length && /[\uDC00-\uDFFF]/.test(full[end])) end += 1;   // don't split an emoji
+      m.text = full.slice(0, end);
+      paintStreaming(m);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  function typed(m) {
+    if (!m.typing) return Promise.resolve();
+    // A tab in the background doesn't animate: show the whole answer at once.
+    if (document.hidden) { m.typingStop = true; m.text = m.full; m.typing = false; return Promise.resolve(); }
+    return new Promise((resolve) => { m.onTyped = resolve; });
   }
 
   // ---------- compare answers ----------
