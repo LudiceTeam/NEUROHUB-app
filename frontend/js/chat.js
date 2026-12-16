@@ -3,7 +3,7 @@ import { createModelPicker, gptSwitch, modelLabel, VOICE_MODELS, IMAGE_MODELS, V
 import { FREE_MODELS, PREMIUM_MODELS, WEB_SEARCH_PLANS, webSearchModel, MODEL_GROUPS, NON_CHAT_GROUPS } from "./config.js";
 // Chat models that still exist: a model saved in the browser may have been retired since.
 const CHAT_MODELS = new Set(MODEL_GROUPS.filter(([g]) => !NON_CHAT_GROUPS.has(g)).flatMap(([, ids]) => ids));
-import { h, icon, toast, errorText, markdown, modal, promptModal, confirmModal } from "./dom.js";
+import { h, icon, toast, errorText, markdown, steadyMarkdown, morphBlocks, modal, promptModal, confirmModal } from "./dom.js";
 import { openProfile } from "./profile.js";
 import { streakInfo, BONUS_DAYS } from "./streak.js";
 import { setupSidebar } from "./sidebar.js";
@@ -816,7 +816,7 @@ export function renderApp(root, logout) {
       h("span", { class: "typing", "aria-hidden": "true" }, h("span"), h("span"), h("span"))));
     if (m.error) body.push(h("p", { class: "msg-error" }, m.error));
     if (m.compare && !m.compare.resolved) body.push(compareBlock(m, { onPick: pickCompare, onSkip: (x) => pickCompare(x, null) }));
-    if (m.text) body.push(markdown(m.showTranslated && m.translation ? m.translation.text : m.text));
+    if (m.text) body.push(markdown(m.showTranslated && m.translation ? m.translation.text : m.streaming ? steadyMarkdown(m.text) : m.text));
     if (m.compare?.resolved) body.push(compareReveal(m));
     if (m.image) body.push(h("div", { class: "media-wrap" },
       h("a", { href: m.image, target: "_blank", rel: "noopener", class: "gen-image" }, fadeImg(m.image, "Generated image")),
@@ -832,7 +832,7 @@ export function renderApp(root, logout) {
       h("div", { class: "msg-body" },
         m.model && h("div", { class: "msg-model" }, modelLabel(m.model)),
         body,
-        m.text && !m.pending && messageActions(m)));
+        m.text && !m.pending && !m.streaming && messageActions(m)));
     // A reply that just arrived reveals its blocks one after another.
     if (m.arrived) {
       el.querySelectorAll(".md > *, .gen-image, .gen-audio, .gen-video, .msg-error").forEach((block, i) => block.style.setProperty("--i", String(Math.min(i, 12))));
@@ -1723,7 +1723,7 @@ export function renderApp(root, logout) {
     else {
       // While typing only the text block changes: the message itself stays put, nothing re-animates.
       const md = el === m.el && el.classList.contains("streaming") && !m.compare && el.querySelector(".msg-body > .md");
-      if (md) md.replaceWith(markdown(m.text));
+      if (md) morphBlocks(md, markdown(steadyMarkdown(m.text)));
       else el.replaceWith(renderMessage(m));
     }
     if (atBottom) scroller.scrollTop = scroller.scrollHeight;

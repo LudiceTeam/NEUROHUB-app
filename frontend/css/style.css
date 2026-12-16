@@ -2236,7 +2236,11 @@ textarea.improving {
 }
 
 /* the answer being streamed ends with a blinking caret */
-.msg.assistant.streaming .md > :last-child::after {
+/* it sits at the end of the last line of text, not on a line of its own under a list or a code block */
+.msg.assistant.streaming .md > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.msg.assistant.streaming .md > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, p)))::after,
+.msg.assistant.streaming .md > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+.msg.assistant.streaming .md > blockquote:last-child > :last-child::after {
   content: ""; display: inline-block; width: .5em; height: 1.05em; margin-left: 2px; vertical-align: -.15em;
   border-radius: 2px; background: var(--accent); animation: caret 1s steps(2, start) infinite;
 }

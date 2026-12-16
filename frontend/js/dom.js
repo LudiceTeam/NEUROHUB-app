@@ -244,6 +244,32 @@ export function markdown(text) {
   return el;
 }
 
+// Half-typed markdown flickers: a lone "-" under a line turns it into a heading for a frame, an open "**"
+// shows its stars. While typing, an unfinished last line made only of markup waits, and open marks are closed.
+export function steadyMarkdown(text) {
+  let t = text;
+  const nl = t.lastIndexOf("\n");
+  const last = t.slice(nl + 1);
+  if (/^\s*([-*_=+#>|`~]+|\d+[.)]?)\s*$/.test(last)) t = t.slice(0, nl + 1);
+  if ((t.match(/```/g) || []).length % 2) return t;   // inside a code block: marks are just text there
+  t = t.replace(/(?<![*_~])[*_~]$/, "");   // half of a "**" / "~~" just typed
+  const plain = t.replace(/`[^`\n]*`/g, "");
+  if ((plain.match(/`/g) || []).length % 2) t += "`";
+  if ((plain.match(/\*\*/g) || []).length % 2) t += "**";
+  if ((plain.match(/__/g) || []).length % 2) t += "__";
+  if ((plain.match(/~~/g) || []).length % 2) t += "~~";
+  return t.replace(/\*\*\*\*$|____$|~~~~$|``$/, "");   // a mark that was only just opened: nothing to close yet
+}
+// Swaps in only the blocks that changed (usually just the last paragraph), so code blocks, formulas and
+// everything already typed stay the same nodes and don't flash.
+export function morphBlocks(oldMd, newMd) {
+  const a = oldMd.children, b = [...newMd.children];
+  let i = 0;
+  while (i < a.length && i < b.length && a[i].isEqualNode(b[i])) i++;
+  while (a.length > i) a[a.length - 1].remove();
+  oldMd.append(...b.slice(i));
+}
+
 // Minimal modal on top of <dialog>. Resolves with the value passed to close(), or null.
 export function modal(title, buildBody, { wide = false } = {}) {
   return new Promise((resolve) => {

@@ -1,4 +1,4 @@
-import { h, icon, markdown } from "./dom.js";
+import { h, icon, markdown, steadyMarkdown, morphBlocks } from "./dom.js";
 import { mark, modelTitle } from "./model-picker.js";
 import { lang } from "./i18n.js";
 
@@ -15,7 +15,7 @@ function slotBody(s) {
   if (!s.text) return h("div", { class: "thinking", role: "status" },
     h("span", { class: "thinking-text" }, tr("Thinking", "Думает")),
     h("span", { class: "typing", "aria-hidden": "true" }, h("span"), h("span"), h("span")));
-  return markdown(s.text);
+  return markdown(s.done || s.error ? s.text : steadyMarkdown(s.text));
 }
 
 function pickLabel(c, s) {
@@ -71,7 +71,11 @@ export function updateCompare(m) {
   if (!v || !v.el.isConnected) return false;
   c.slots.forEach((s, i) => {
     const card = v.cards[i];
-    card.body.replaceChildren(slotBody(s));
+    const next = slotBody(s);
+    const md = card.body.firstElementChild;
+    // Only the changed paragraph is swapped while typing, so the cards don't flash.
+    if (md?.classList.contains("md") && next.classList.contains("md")) morphBlocks(md, next);
+    else card.body.replaceChildren(next);
     card.el.classList.toggle("streaming", Boolean(s.text) && !s.done && !s.error);
     card.btn.disabled = !c.ready || c.busy || (s.error && !s.text);
     card.btn.querySelector("span").textContent = pickLabel(c, s);
