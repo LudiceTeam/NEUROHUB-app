@@ -6,4 +6,5 @@
   <url><loc>https://web.nexi.center/generaciya-kartinok/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://web.nexi.center/generaciya-video/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://web.nexi.center/ozvuchka-teksta/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://web.nexi.center/agregator-neyrosetey/</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
 </urlset>

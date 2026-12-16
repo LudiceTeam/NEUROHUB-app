@@ -83,6 +83,12 @@ const HOME_CARDS = [
   { id: "photo", mode: "photo", icon: "gallery", title: "Create an image", text: "Pictures, avatars, posters and edits" },
   { id: "chat", mode: "chat", icon: "chat", title: "Just ask", text: "Questions, texts, homework, advice" },
 ];
+// The home screen's one row of quick actions: the three studios people come for, plus the two most loved ideas.
+const QUICK_ACTIONS = [
+  { card: "video" }, { card: "animate" }, { card: "photo" },
+  { scenario: "Replace someone in a video", label: "Replace someone in a video" },
+  { scenario: "A birthday song", label: "A birthday song" },
+];
 const ANIMATE_PROMPT = {
   en: "The photo comes to life: natural movement, light wind, the camera slowly moves closer, cinematic",
   ru: "Фото оживает: естественные движения, лёгкий ветер, камера медленно приближается, кинематографично",
@@ -732,24 +738,22 @@ export function renderApp(root, logout) {
     if (!state.messages.length) {
       const name = state.profile?.Name ? `, ${state.profile.Name}` : "";
       thread.replaceChildren(h("div", { class: "welcome" },
-        h("div", { class: "welcome-logo" }, h("img", { src: "logo.svg", alt: "", width: "64", height: "64" })),
+        h("div", { class: "welcome-logo" }, h("img", { src: "logo.svg", alt: "", width: "52", height: "52" })),
         activeGpt()
           ? h("h1", { class: "gpt-name" }, activeGpt().gpt_name)
           : h("h1", {}, `How can I help${name}?`),
         activeGpt() && h("p", { class: "gpt-welcome-note" }, "Your custom GPT is on. Its instructions apply to every message."),
-        !activeGpt() && h("p", { class: "muted" }, "Pick what you want to make, or just type a message below."),
-        !activeGpt() && promoBanner(() => openOffer(state.profile, "video")),
-        !activeGpt() && h("div", { class: "home-cards" }, HOME_CARDS.map((card, i) => h("button", {
-          class: `home-card ${card.id}`, type: "button", style: `--i:${i}`, onclick: () => openHomeCard(card),
-        },
-          h("span", { class: "home-card-icon", "aria-hidden": "true" }, icon(card.icon)),
-          h("strong", {}, card.title),
-          h("small", {}, card.text)))),
-        h("p", { class: "home-ideas-title" }, "Or start from a ready idea"),
-        h("div", { class: "suggestions scenarios" }, SCENARIOS.map((item, i) => h("button", {
-          class: "suggestion", type: "button", style: `--i:${i}`,
-          onclick: () => tryExample(item),
-        }, h("span", { class: "suggestion-icon", "aria-hidden": "true" }, icon(item.icon)), h("span", {}, item.title))))));
+        // Minimal on purpose: one row of quick actions, the message box does the rest.
+        !activeGpt() && h("div", { class: "quick-row" }, QUICK_ACTIONS.map((q, i) => {
+          const card = q.card && HOME_CARDS.find((c) => c.id === q.card);
+          const idea = q.scenario && SCENARIOS.find((s) => s.title === q.scenario);
+          if (!card && !idea) return null;
+          return h("button", {
+            class: "quick-chip", type: "button", style: `--i:${i}`,
+            onclick: () => (card ? openHomeCard(card) : tryExample(idea)),
+          }, icon((card || idea).icon), card ? card.title : q.label);
+        })),
+        !activeGpt() && promoBanner(() => openOffer(state.profile, "video"))));
       return;
     }
     thread.replaceChildren(...state.messages.map(renderMessage));

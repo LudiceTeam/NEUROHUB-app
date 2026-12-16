@@ -50,7 +50,8 @@ function provider(id) {
 // Name without the version, the version, and what the model is good for (shown in the menu).
 const MODEL_INFO = {
   auto: ["Auto", "", "Picks the best model for each request"],
-  "openai/gpt-6.1-sol": ["GPT Sol", "6.1", "Newest GPT: code, documents, hard tasks"],
+  "openai/gpt-6.3-astra": ["GPT Astra", "6.3", "OpenAI's most powerful: the hardest tasks, code, files and audio"],
+  "openai/gpt-6.2-sol": ["GPT Sol", "6.2", "New GPT: code, documents, hard tasks"],
   "openai/gpt-6-luna": ["GPT Luna", "6", "Newest GPT, fast and free"],
   "openai/gpt-5.4-mini": ["GPT Mini", "5.4", "Smart all-rounder for any task"],
   "openai/gpt-4o": ["GPT", "4o", "Reliable writing and analysis"],
@@ -80,7 +81,7 @@ const MODEL_INFO = {
   "google/gemini-3-pro-image-preview": ["Gemini Pro Image", "3", "Highest-quality images"],
   "google/gemini-3.1-flash-image-preview": ["Gemini Flash Image", "3.1", "Fast image generation and edits"],
   "google/gemini-3.1-flash-lite-image": ["Nano Banana Lite", "2", "Cheapest and fastest images"],
-  "openai/gpt-image-2": ["GPT Image", "2", "Photorealism and precise edits"],
+  "openai/gpt-image-2.6-sunburst": ["GPT Image", "2.6", "Newest OpenAI: fine detail, text and precise edits"],
   "black-forest-labs/flux.2-pro": ["FLUX Pro", "2", "Top-tier detail and style"],
   "bytedance-seed/seedream-4.5": ["Seedream", "4.5", "Vivid images, posters and edits"],
   "qwen/qwen-image-3": ["Qwen Image", "3", "Clean text and lettering in images"],

@@ -224,8 +224,9 @@ models = [
     "auto",
 
     # ===== OPENAI =====
+    "openai/gpt-6.3-astra",
+    "openai/gpt-6.2-sol",
     "openai/gpt-6-luna",
-    "openai/gpt-6.1-sol",
     "openai/gpt-5.4-mini",
     "openai/gpt-4o",
 
@@ -269,7 +270,8 @@ models = [
 
 
 expensive_models = [
-    "openai/gpt-6.1-sol",
+    "openai/gpt-6.3-astra",
+    "openai/gpt-6.2-sol",
     "anthropic/claude-opus-4.6",
     "anthropic/claude-sonnet-4.6",
     "openai/gpt-4o",
@@ -288,7 +290,7 @@ image_generation_models = [
     "google/gemini-3-pro-image-preview",
     "google/gemini-3.1-flash-image-preview",
     "google/gemini-3.1-flash-lite-image",
-    "openai/gpt-image-2",
+    "openai/gpt-image-2.6-sunburst",
     "black-forest-labs/flux.2-pro",
     "bytedance-seed/seedream-4.5",
     "qwen/qwen-image-3",
@@ -298,7 +300,14 @@ image_generation_models = [
 # (higher effort = more tokens = more cost per answer).
 REASONING_MODELS = {
     "openai/gpt-6-luna": "low",
-    "openai/gpt-6.1-sol": "medium",
+    "openai/gpt-6.2-sol": "medium",
+    "openai/gpt-6.3-astra": "medium",   # flagship: $8/$40 per 1M tokens, ~$0.17 per answer at worst
+}
+
+# Models replaced by a newer version: a user who had the old one selected gets the new one.
+MODEL_SUCCESSORS = {
+    "openai/gpt-6.1-sol": "openai/gpt-6.2-sol",
+    "openai/gpt-image-2": "openai/gpt-image-2.6-sunburst",
 }
 
 # YooKassa: plan prices in rubles for 30 days (mirror frontend/js/plans.js).
@@ -316,7 +325,7 @@ IMAGE_MODEL_SPECS = {
     "google/gemini-3-pro-image-preview": {"name": "Nano Banana Pro", "note": "Best quality, understands complex scenes"},
     "google/gemini-3.1-flash-image-preview": {"name": "Nano Banana 2", "note": "Fast, great at editing photos"},
     "google/gemini-3.1-flash-lite-image": {"name": "Nano Banana Lite", "note": "Cheapest and fastest"},
-    "openai/gpt-image-2": {"name": "GPT Image 2", "note": "Photorealism and precise edits"},
+    "openai/gpt-image-2.6-sunburst": {"name": "GPT Image 2.6", "note": "Newest OpenAI: fine detail, text and precise edits"},
     "black-forest-labs/flux.2-pro": {"name": "FLUX.2 Pro", "note": "Top-tier detail and style"},
     "bytedance-seed/seedream-4.5": {"name": "Seedream 4.5", "note": "Vivid images and posters"},
     "qwen/qwen-image-3": {"name": "Qwen Image 3", "note": "Clean text and lettering"},
@@ -330,7 +339,7 @@ MAX_IMAGE_PROMPT = 2000
 
 # These return only an image (no text part), so they need modalities ["image"].
 IMAGE_ONLY_MODELS = {
-    "openai/gpt-image-2",
+    "openai/gpt-image-2.6-sunburst",
     "black-forest-labs/flux.2-pro",
     "bytedance-seed/seedream-4.5",
     "qwen/qwen-image-3",
@@ -439,8 +448,10 @@ MAX_VIDEO_EDIT_SIZE = 100 * 1024 * 1024    # the upload; longer clips are cut to
 MAX_VIDEO_EDIT_IMAGES = 2
 # Put before the user's prompt so the model knows the video and pictures are references to edit, not to imitate.
 VIDEO_EDIT_PREFIX = (
-    "Edit the reference video according to the instructions below. Keep everything that the instructions "
-    "don't mention exactly as in the video: movements, timing, camera, background, lighting and sound. "
+    "Edit the reference video according to the instructions below and do exactly what they ask. Keep everything "
+    "that the instructions don't mention exactly as in the video: movements, timing, camera, background, lighting "
+    "and sound. When a person or character is replaced, replace the whole character from head to toe (face, hair, "
+    "body, skin, clothing and accessories), not only the face, while keeping the original pose, motion and timing. "
     "If a reference image is given, use it for whatever the instructions say it is for. Photorealistic, "
     "consistent across every frame. Instructions: "
 )
