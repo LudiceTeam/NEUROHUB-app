@@ -107,6 +107,12 @@ function info(id) {
   return [modelLabel(id), "", id];
 }
 
+/** Short display name with the version, e.g. "GPT Astra 6.3". */
+export function modelTitle(id) {
+  const [name, version] = info(id);
+  return version ? `${name} ${version}` : name;
+}
+
 // Cost per message: "×N" daily credits; models paid with Pro requests or video credits show "–".
 function cost(id) {
   if (id === "auto" || PREMIUM_MODELS.has(id) || IMAGE_MODELS.has(id) || VIDEO_MODELS.has(id) || VOICE_MODELS.has(id) || MUSIC_MODELS.has(id)) {

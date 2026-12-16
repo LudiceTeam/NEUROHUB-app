@@ -110,7 +110,9 @@ const post = (path, body, extra) => request(path, { method: "POST", body, ...ext
 
 // POST that may answer with server-sent events ({"delta"}…, then {"done"} or {"error"}); onDelta gets each piece.
 // A JSON answer (images, voice, errors) is returned as is. Token refresh and bans work like request().
-async function streamPost(path, body, onDelta, retried = false) {
+// POST that answers with server-sent events: onEvent gets every event (a JSON object).
+// A plain JSON answer (e.g. a pointer to a studio) is returned as is; HTTP errors throw ApiError.
+async function streamEvents(path, body, onEvent, retried = false) {
   const headers = { "Content-Type": "application/json" };
   if (tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
   const res = await fetch(config.API_BASE + path, { method: "POST", headers, body: JSON.stringify(body) });
@@ -118,7 +120,7 @@ async function streamPost(path, body, onDelta, retried = false) {
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-    if (res.ok) return data;
+    if (res.ok) return { plain: data };
     const error = new ApiError(res.status, data?.detail ?? data?.error ?? res.statusText);
     if (res.status === 403 && error.message === "Access denied") onBanned();
     const tokenRejected = res.status === 401 && ["Token expired", "Could not validate credentials"].includes(error.message);
@@ -127,13 +129,12 @@ async function streamPost(path, body, onDelta, retried = false) {
       if (refreshError instanceof ApiError && refreshError.status === 401) { tokens.clear(); onLogout(); }
       throw error;
     }
-    return streamPost(path, body, onDelta, true);
+    return streamEvents(path, body, onEvent, true);
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let result = null;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -142,13 +143,20 @@ async function streamPost(path, body, onDelta, retried = false) {
     while ((cut = buffer.indexOf("\n\n")) >= 0) {
       const line = buffer.slice(0, cut).replace(/^data: /, "");
       buffer = buffer.slice(cut + 2);
-      if (!line) continue;
-      const event = JSON.parse(line);
-      if (event.delta) onDelta(event.delta);
-      else if (event.error) throw new ApiError(400, event.error);
-      else if (event.done) result = event;
+      if (line) onEvent(JSON.parse(line));
     }
   }
+  return null;
+}
+
+async function streamPost(path, body, onDelta) {
+  let result = null;
+  const plain = await streamEvents(path, body, (event) => {
+    if (event.delta) onDelta(event.delta);
+    else if (event.error) throw new ApiError(400, event.error);
+    else if (event.done) result = event;
+  });
+  if (plain) return plain.plain;
   if (!result) throw new ApiError(500, "The answer was cut off. Please try again.");
   return { streamed: true, model: result.model };
 }
@@ -284,6 +292,15 @@ export const api = {
     chat_id, request: text, stream: true,
     ...(files?.length ? { files: files.map(({ name, text: body }) => ({ name, text: body })) } : {}),
   }, onDelta),
+  // «Clip in a minute»: a song plus video shots cut to its beat (renders into the video studio)
+  clipConfig: () => request("/clip/config"),
+  clipGenerate: (idea, style, instrumental) => post("/clip/generate", { idea, style, instrumental }),
+  // model battle: three blind answers to one question, a vote, a leaderboard
+  battleConfig: () => request("/battle/config"),
+  battleStart: (text, models, onEvent) => streamEvents("/battle/start", { request: text, models }, onEvent),
+  battleVote: (battle_id, winner) => post("/battle/vote", { battle_id, winner }),
+  battleContinue: (battle_id, slot) => post("/battle/continue", { battle_id, slot }),
+  battleLeaderboard: () => request("/battle/leaderboard"),
   readFiles: (files) => {
     const form = new FormData();
     for (const f of files) form.append("files", f);

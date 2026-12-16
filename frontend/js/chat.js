@@ -28,6 +28,7 @@ import { PACKS, refreshPacks } from "./plans.js";
 import { offerInstall } from "./pwa.js";
 import { createVoiceInput } from "./voice-input.js";
 import { gptEditor, gptAvatar } from "./gpts.js";
+import { createBattle } from "./battle.js";
 
 // Photos per message by plan (mirrors "photos" in SUBSCRIPTIONS / FREE_PLAN).
 const PLAN_PHOTOS = { Starter: 3, Basic: 5, Plus: 5, Premium: 5, Max: 5, Elite: 5 };
@@ -228,6 +229,7 @@ export function renderApp(root, logout) {
   }
 
   async function switchMode(mode) {
+    if (battle.isOpen()) closeBattle();
     if (modeOf(state.model) === mode.id) return;
     const id = modeModel(mode);
     if (isLockedModel(id)) {
@@ -256,10 +258,13 @@ export function renderApp(root, logout) {
   const modeButtons = MODES.map((mode) => h("button", {
     class: "mode-btn", type: "button", "data-mode": mode.id, onclick: () => switchMode(mode),
   }, icon(mode.icon), h("span", {}, mode.label)));
-  const modeBar = h("nav", { class: "mode-bar", "aria-label": "What to create" }, modeButtons);
+  // The model battle isn't a model mode: it opens its own screen over the chat.
+  const battleBtn = h("button", { class: "mode-btn battle-btn", type: "button", "data-mode": "battle", onclick: () => (battle.isOpen() ? closeBattle() : openBattle()) },
+    icon("trophy"), h("span", {}, "Battle"));
+  const modeBar = h("nav", { class: "mode-bar", "aria-label": "What to create" }, modeButtons, battleBtn);
   function renderModes() {
-    const current = modeOf(state.model);
-    for (const btn of modeButtons) {
+    const current = battle?.isOpen() ? "battle" : modeOf(state.model);
+    for (const btn of [...modeButtons, battleBtn]) {
       const on = btn.dataset.mode === current;
       btn.classList.toggle("on", on);
       btn.setAttribute("aria-pressed", String(on));
@@ -431,8 +436,33 @@ export function renderApp(root, logout) {
     photo: { studio: photoStudio, title: "My images", empty: "Your images will appear here", newLabel: "New image", icon: "gallery" },
     music: { studio: musicStudio, title: "My tracks", empty: "Your tracks will appear here", newLabel: "New track", icon: "music" },
   };
+  // Model battle: three blind answers side by side; the chosen one can go on as a chat.
+  const battle = createBattle({
+    getProfile: () => state.profile,
+    onChange: () => loadProfile(),
+    onClose: () => closeBattle(),
+    onContinue: async (chatId, model) => {
+      closeBattle();
+      if (modeOf(state.model) !== "chat") await switchMode(MODES[0]);
+      try { await onModelChange(model); } catch { /* the chat still opens with the current model */ }
+      await loadChats();
+      await openChat(chatId);
+    },
+  });
   const chatView = h("div", { class: "chat-view" }, scroller, h("div", { class: "composer-wrap" }, composer, quota));
-  const main = h("main", { class: "main" }, header, modeBar, chatView, studio.el, videoStudio.el, musicStudio.el, photoStudio.el);
+  const main = h("main", { class: "main" }, header, modeBar, chatView, studio.el, videoStudio.el, musicStudio.el, photoStudio.el, battle.el);
+  function openBattle() {
+    toggleSidebar(false);
+    main.classList.add("battle-open");
+    main.classList.remove("bar-hidden");
+    battle.open();
+    renderModes();
+  }
+  function closeBattle() {
+    battle.close();
+    main.classList.remove("battle-open");
+    renderModes();
+  }
   // Shown only if the first load takes longer than a moment, so fast loads don't flash.
   const splash = h("div", { class: "boot-splash", hidden: true, role: "status", "aria-live": "polite" },
     h("div", { class: "boot-inner" },
@@ -1162,6 +1192,7 @@ export function renderApp(root, logout) {
 
   async function openChat(id) {
     toggleSidebar(false);
+    if (battle.isOpen()) closeBattle();
     state.chatId = id;
     renderChats();
     renderTitle();
@@ -1245,6 +1276,7 @@ export function renderApp(root, logout) {
 
   function newChat() {
     toggleSidebar(false);
+    if (battle.isOpen()) closeBattle();
     state.chatId = null;
     state.messages = [];
     renderChats();

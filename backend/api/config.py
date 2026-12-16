@@ -285,6 +285,16 @@ FREE_MODELS = [m for m in models if m != "auto" and m not in expensive_models an
 # Chat models web search works with: no premium models, no thinking models (they cost 4+ credits).
 WEB_SEARCH_MODELS = [m for m in models if m != "auto" and m not in expensive_models and model_credits(m) <= WEB_SEARCH_MAX_MODEL_CREDITS]
 
+# Model battle: one question, three answers side by side with the names hidden; the user picks the
+# best one and only then sees which model wrote what. Every answer costs what that model costs in the
+# chat (top models a Pro request each, the others their credits). Votes feed a public leaderboard.
+BATTLE_SIZE = 3
+BATTLE_LINEUP = ["openai/gpt-6.3-astra", "anthropic/claude-opus-4.6", "google/gemini-3-flash-preview"]
+# Free plan: three free models by default (a top model can be swapped in with the daily Pro request).
+BATTLE_FREE_LINEUP = ["openai/gpt-6-luna", "meta-llama/llama-4-maverick", "google/gemma-4-31b-it"]
+MAX_BATTLE_PROMPT = 4000
+BATTLE_MIN_GAMES = 5   # a model shows up on the leaderboard after this many voted battles
+
 
 image_generation_models = [
     "google/gemini-3-pro-image-preview",
@@ -419,6 +429,19 @@ MUSIC_MODEL_SPECS = {
 music_generation_models = list(MUSIC_MODEL_SPECS)
 MAX_MUSIC_PROMPT = 1500
 MAX_MUSIC_LYRICS = 3000
+
+# «Клип за минуту»: a Lyria song plus CLIP_SCENES video shots cut to its beat, with the lyrics as captions
+# (see clip.py). It costs the song's Pro requests plus the shots' video credits; plans from Plus up.
+CLIP_MODEL_ID = "veora/clip"            # how a clip is marked in the video studio
+CLIP_MUSIC_MODEL = "google/lyria-3-clip-preview"
+CLIP_VIDEO_MODEL = "bytedance/seedance-2.0-mini"
+CLIP_VIDEO_RESOLUTION = "720p"
+CLIP_SCENES = 4
+CLIP_SCENE_SECONDS = 8
+CLIP_PLANNER_MODEL = "google/gemini-3-flash-preview"
+CLIP_PLANS = ["plus", "premium", "max", "elite"]
+CLIP_WATERMARK = True                    # every clip carries the Veora mark: clips are made to be posted
+MAX_CLIP_PROMPT = 600
 
 # What a video sent from the chat gets (the studio lets the user pick).
 VIDEO_DEFAULTS = {"duration": 8, "aspect_ratio": "9:16", "resolution": "720p", "generate_audio": True}

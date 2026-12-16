@@ -39,6 +39,10 @@ from backend.database.videos_handle_db.videos_core import create_video_task,upda
 from backend.api.psw_hash import encrypt,decrypt
 from backend.database.model_stats_redis.redis_cli import RedisClient
 from backend.api.redis_lock import check_login_limit,register_failed_login,reset_login_limit
+from backend.api import battle_store
+from backend.api.config import BATTLE_SIZE,BATTLE_LINEUP,BATTLE_FREE_LINEUP,MAX_BATTLE_PROMPT,BATTLE_MIN_GAMES
+from backend.api.config import CLIP_MODEL_ID,CLIP_MUSIC_MODEL,CLIP_VIDEO_MODEL,CLIP_VIDEO_RESOLUTION,CLIP_SCENES,CLIP_SCENE_SECONDS,CLIP_PLANNER_MODEL,CLIP_PLANS,CLIP_WATERMARK,MAX_CLIP_PROMPT
+from backend.api import clip as clip_kit
 from backend.database.streak_db.streak_core import create_user_streak,plus_one_streak_day,reset_streak,get_user_streak_data,migrate_streak_table,write_record,resume_streak,refil_resumes,get_user_restores
 from backend.database.ban_db.ban_core import ban_user,get_ban_info,unban_user
 from backend.database.custom_gpt_db.custom_core import create_custom_gpt,get_user_custom_gpts,change_gpt_name,change_gpt_promt,delete_gpt,get_custom_gpts_ids,get_gpt_settings
@@ -1717,6 +1721,37 @@ def video_error_text(raw:str) -> str:
     return "The video couldn't be generated. Please try again."
 
 
+async def openrouter_video(body:dict) -> bytes:
+    """One video from OpenRouter: create the job, poll it, download the MP4. Raises with the reason on failure."""
+    headers = {"Authorization": f"Bearer {OPEN_AI_KEY}"}
+    async with aiohttp.ClientSession(timeout = aiohttp.ClientTimeout(total = 120)) as session:
+        async with session.post(f"{OPENROUTER_URL}/videos", json = body, headers = headers) as response:
+            if response.status >= 300:
+                raise Exception(f"Video job create error {response.status}: {await response.text()}")
+            job = await response.json()
+
+        polling_url = job.get("polling_url") or f"{OPENROUTER_URL}/videos/{job['id']}"
+        deadline = time.monotonic() + VIDEO_TIMEOUT_SECONDS
+        while True:
+            await asyncio.sleep(5)
+            async with session.get(polling_url, headers = headers) as response:
+                job = await response.json()
+            job_status = job.get("status")
+            if job_status == "completed":
+                break
+            if job_status in ("failed", "cancelled", "expired"):
+                raise Exception(f"Video job {job_status}: {job.get('error')}")
+            if time.monotonic() > deadline:
+                raise Exception("Video job timed out")
+
+        # The content URLs aren't presigned: download with the API key.
+        content_url = (job.get("unsigned_urls") or [f"{OPENROUTER_URL}/videos/{job['id']}/content?index=0"])[0]
+        async with session.get(content_url, headers = headers, timeout = aiohttp.ClientTimeout(total = 300)) as response:
+            if response.status != 200:
+                raise Exception(f"Video download error {response.status}")
+            return await response.read()
+
+
 async def process_video_task(task_id:str, prompt:str | List, model:str, message_id:str | None, user_id:str,
                              duration:int = VIDEO_DEFAULTS["duration"], aspect_ratio:str = VIDEO_DEFAULTS["aspect_ratio"],
                              resolution:str = VIDEO_DEFAULTS["resolution"], generate_audio:bool = VIDEO_DEFAULTS["generate_audio"],
@@ -1725,7 +1760,6 @@ async def process_video_task(task_id:str, prompt:str | List, model:str, message_
     """Generates a video with OpenRouter (POST /videos, poll, download) and stores it in S3.
     Chat videos (message_id set) also get the URL written into their message. On failure the credits are refunded.
     edit: a ready request body for video editing (face swap) that replaces the generation settings."""
-    headers = {"Authorization": f"Bearer {OPEN_AI_KEY}"}
     try:
         if isinstance(prompt, list):
             request, images_list = prompt[0], prompt[1]
@@ -1755,33 +1789,7 @@ async def process_video_task(task_id:str, prompt:str | List, model:str, message_
                 "frame_type": frame["frame_type"],
             } for frame in frames]
 
-        async with aiohttp.ClientSession(timeout = aiohttp.ClientTimeout(total = 120)) as session:
-            async with session.post(f"{OPENROUTER_URL}/videos", json = body, headers = headers) as response:
-                if response.status >= 300:
-                    raise Exception(f"Video job create error {response.status}: {await response.text()}")
-                job = await response.json()
-
-            polling_url = job.get("polling_url") or f"{OPENROUTER_URL}/videos/{job['id']}"
-            deadline = time.monotonic() + VIDEO_TIMEOUT_SECONDS
-            while True:
-                await asyncio.sleep(5)
-                async with session.get(polling_url, headers = headers) as response:
-                    job = await response.json()
-                job_status = job.get("status")
-                if job_status == "completed":
-                    break
-                if job_status in ("failed", "cancelled", "expired"):
-                    raise Exception(f"Video job {job_status}: {job.get('error')}")
-                if time.monotonic() > deadline:
-                    raise Exception("Video job timed out")
-
-            # The content URLs aren't presigned: download with the API key.
-            content_url = (job.get("unsigned_urls") or [f"{OPENROUTER_URL}/videos/{job['id']}/content?index=0"])[0]
-            async with session.get(content_url, headers = headers, timeout = aiohttp.ClientTimeout(total = 300)) as response:
-                if response.status != 200:
-                    raise Exception(f"Video download error {response.status}")
-                video_bytes = await response.read()
-
+        video_bytes = await openrouter_video(body)
         video_bytes = await watermark_free_video(user_id, video_bytes)
         url = await AWS_CLIENT.upload_file(
             file_path = f"{task_id}.mp4",
@@ -1803,6 +1811,157 @@ async def process_video_task(task_id:str, prompt:str | List, model:str, message_
         if message_id:
             await set_message_response(message_id, f"⚠️ {reason} Your video credit was refunded.")
         return ""
+
+
+# --- «КЛИП ЗА МИНУТУ»: a song and video shots cut to its beat ---
+
+def clip_costs() -> tuple[int, int, int]:
+    """(Pro requests for the song, video credits per shot, video credits in all)."""
+    per_shot = video_credit_cost(CLIP_VIDEO_MODEL, CLIP_SCENE_SECONDS, CLIP_VIDEO_RESOLUTION)
+    return MUSIC_MODEL_SPECS[CLIP_MUSIC_MODEL]["cost"], per_shot, per_shot * CLIP_SCENES
+
+
+def clip_allowed(user_state:dict) -> bool:
+    return any(user_state.get(SUBSCRIPTIONS[plan]["column"]) for plan in CLIP_PLANS)
+
+
+def clip_error_text(raw:str) -> str:
+    low = raw.lower()
+    if "music" in low or "song" in low:
+        return music_error_text(raw)
+    if "all shots failed" in low:
+        if any(word in low for word in ("moderat", "safety", "policy", "sensitive", "violat", "privacy")):
+            return "Blocked by the video model's safety filter. Try describing the idea differently."
+        return video_error_text(raw)
+    return "The clip couldn't be made. Please try again."
+
+
+async def plan_clip(idea:str, style:str, instrumental:bool) -> dict:
+    """The planner model turns the idea into a title, lyrics, a music prompt and the shots."""
+    raw = ""
+    try:
+        response = await asyncio.wait_for(client.chat.completions.create(
+            model = CLIP_PLANNER_MODEL,
+            messages = clip_kit.planner_messages(idea, style, instrumental, CLIP_SCENES),
+            max_tokens = 1200,
+            response_format = {"type": "json_object"},
+        ), timeout = 45)
+        raw = response.choices[0].message.content or ""
+    except Exception:
+        logger.warning("CLIP: the planner failed, using a plain plan", exc_info = True)
+    return clip_kit.parse_plan(raw, idea, style, instrumental, CLIP_SCENES)
+
+
+async def process_clip_task(task_id:str, user_id:str, idea:str, style:str, instrumental:bool):
+    """Plan → the song and the shots at the same time → the cut → S3. What wasn't delivered is refunded:
+    every shot that failed, and everything when the clip can't be made."""
+    music_cost, per_shot, _ = clip_costs()
+    shots_left = CLIP_SCENES   # video credits still charged for shots, in shots
+    try:
+        await update_video_status(video_id = task_id, status = "processing")
+        plan = await plan_clip(idea, style, instrumental)
+
+        async def shot(index:int) -> bytes:
+            return await openrouter_video({
+                "model": CLIP_VIDEO_MODEL, "prompt": clip_kit.scene_prompt(plan, index), "duration": CLIP_SCENE_SECONDS,
+                "aspect_ratio": "9:16", "resolution": CLIP_VIDEO_RESOLUTION, "generate_audio": False,
+            })
+
+        song_job = generate_music_audio(CLIP_MUSIC_MODEL, clip_kit.music_prompt(plan, instrumental))
+        results = await asyncio.gather(song_job, *(shot(i) for i in range(CLIP_SCENES)), return_exceptions = True)
+        song, shots = results[0], results[1:]
+        good = [s for s in shots if isinstance(s, bytes) and s]
+        for failure in (s for s in shots if isinstance(s, BaseException)):
+            logger.warning("CLIP SHOT ERROR: %s", failure)
+        if len(good) < CLIP_SCENES:
+            await refund_video_credits(user_id, per_shot * (CLIP_SCENES - len(good)))
+            shots_left = len(good)
+        if isinstance(song, BaseException):
+            raise Exception(f"Music failed: {song}")
+        if not good:
+            raise Exception(f"All shots failed: {shots[0]}")
+
+        audio, ext, _ = sniff_audio(song[0])
+        video_bytes = await clip_kit.make_clip(good, audio, ext, plan, CLIP_SCENE_SECONDS, with_mark = CLIP_WATERMARK)
+        url = await AWS_CLIENT.upload_file(file_path = f"{task_id}.mp4", file_data = video_bytes, content_type = "video/mp4")
+        await set_video_result(task_id, "completed", url = url)
+    except Exception as e:
+        logger.exception("CLIP ERROR")
+        await set_video_result(task_id, "failed", error = clip_error_text(str(e)))
+        if shots_left:
+            await refund_video_credits(user_id, per_shot * shots_left)
+        await refund_premium_requests(user_id, music_cost)
+
+
+class ClipGenerate(BaseModel):
+    idea:str
+    style:str = "pop"
+    instrumental:bool = False
+
+
+@app.get("/clip/config")
+@limiter.limit("30/minute")
+async def clip_config_handler(request:Request, user_data:dict = Depends(get_current_user)):
+    music_cost, _, video_cost = clip_costs()
+    return {
+        "styles": [{"id": key, "name": name} for key, (name, _) in clip_kit.CLIP_STYLES.items()],
+        "pro": music_cost,
+        "video": video_cost,
+        "plans": CLIP_PLANS,
+        "max_prompt": MAX_CLIP_PROMPT,
+        "enabled": bool(FFMPEG),
+    }
+
+
+@app.post("/clip/generate")
+@limiter.limit("5/minute")
+async def clip_generate_handler(request:Request, req:ClipGenerate, user_data:dict = Depends(get_current_user)):
+    try:
+        user_id = user_data["user_id"]
+        await check_ban(user_id)
+        await update_last_online(user_data["device_id"])
+        await refil_all_requests(user_id)
+
+        idea = req.idea.strip()
+        if not idea:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Describe the clip")
+        if len(idea) > MAX_CLIP_PROMPT:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Prompt is too long")
+        if req.style not in clip_kit.CLIP_STYLES:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unknown style")
+        if not FFMPEG:
+            raise HTTPException(status_code = status.HTTP_503_SERVICE_UNAVAILABLE, detail = "Clips are unavailable right now")
+        if not clip_allowed(await get_user_state(user_id) or {}):
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Upgrade required")
+
+        music_cost, _, video_cost = clip_costs()
+        if not await take_premium_requests(user_id, music_cost):
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "No premium requests left")
+        if not await take_video_credits(user_id, video_cost):
+            await refund_premium_requests(user_id, music_cost)
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "No video credits")
+
+        task_id = str(uuid.uuid4())
+        created = await create_video_task(
+            id = task_id, user_id = user_id, prompt = encrypt(idea, os.getenv("HASH_MESSAGES_KEY")),
+            model = CLIP_MODEL_ID, duration = 30, aspect_ratio = "9:16", resolution = CLIP_VIDEO_RESOLUTION,
+            audio = True, cost = video_cost, in_studio = True,
+        )
+        if not created:
+            await refund_video_credits(user_id, video_cost)
+            await refund_premium_requests(user_id, music_cost)
+            raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
+
+        job = asyncio.create_task(process_clip_task(task_id, user_id, idea, req.style, req.instrumental))
+        _video_jobs.add(job)
+        job.add_done_callback(_video_jobs.discard)
+        rows = await get_studio_videos(user_id, limit = 1)
+        return {"result": video_item(rows[0]) if rows else {"id": task_id, "status": "pending"}, "pro": music_cost, "video": video_cost}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("ERROR")
+        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
 
 
 async def images_api_request(model:str, prompt:str, references:List | None = None, extra:dict | None = None) -> tuple:
@@ -2602,6 +2761,240 @@ async def ask_text_handler(request:Request,req:AskText,user_data_jwt:dict = Depe
     except Exception as e:
         logger.exception("ERROR")
         raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR,detail = "Server error")
+
+
+# --- MODEL BATTLE ---
+
+class BattleStart(BaseModel):
+    request:str
+    models:Optional[List[str]] = None   # three different chat models; the plan's lineup when missing
+
+
+class BattleVote(BaseModel):
+    battle_id:str
+    winner:Optional[int] = None   # slot of the best answer; None just reveals the models without a vote
+
+
+class BattleContinue(BaseModel):
+    battle_id:str
+    slot:int
+
+
+def battle_models_for(paid:bool) -> List[str]:
+    return [m for m in models if m != "auto" and (paid or free_model_allowed(m))]
+
+
+def battle_lineup(requested:List[str] | None, paid:bool) -> List[str]:
+    lineup = [newest_model(m) for m in (requested or (BATTLE_LINEUP if paid else BATTLE_FREE_LINEUP))]
+    allowed = battle_models_for(True)
+    if len(lineup) != BATTLE_SIZE or len(set(lineup)) != BATTLE_SIZE or any(m not in allowed for m in lineup):
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Pick three different chat models")
+    if not paid and any(not free_model_allowed(m) for m in lineup):
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Upgrade required")
+    return lineup
+
+
+def battle_cost(lineup:List[str]) -> tuple[int, int]:
+    """(Pro requests, daily credits) for one battle with these models."""
+    pro = sum(1 for m in lineup if m in expensive_models)
+    credits = sum(model_credits(m) for m in lineup if m not in expensive_models)
+    return pro, credits
+
+
+@app.get("/battle/config")
+@limiter.limit("30/minute")
+async def battle_config_handler(request:Request, user_data:dict = Depends(get_current_user)):
+    """The default lineup and what each model costs, so the page can show the price before the battle."""
+    try:
+        await check_ban(user_data["user_id"])
+        state = await get_user_state(user_data["user_id"])
+        paid = has_paid_plan(state or {})
+        allowed = battle_models_for(paid)
+        return {
+            "lineup": BATTLE_LINEUP if paid else BATTLE_FREE_LINEUP,
+            "models": allowed,
+            "pro": [m for m in allowed if m in expensive_models],
+            "credits": {m: model_credits(m) for m in allowed if m not in expensive_models},
+        }
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("BATTLE CONFIG ERROR")
+        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
+
+
+@app.post("/battle/start")
+@limiter.limit("10/minute")
+async def battle_start_handler(request:Request, req:BattleStart, user_data:dict = Depends(get_current_user)):
+    """Three models answer the same question at once, in random order and without names.
+    Server-sent events: {"battle_id"}, then {"slot", "delta"}…, {"slot", "done"} or {"slot", "error"}
+    for each answer, and {"done"} at the end. Only the answers that came are charged."""
+    try:
+        user_id = user_data["user_id"]
+        await check_ban(user_id)
+        text = (req.request or "").strip()
+        if not text:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Nothing to ask")
+        if len(text) > MAX_BATTLE_PROMPT:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Text is too long")
+        await refil_all_requests(user_id)
+        state = await get_user_state(user_id)
+        if not state:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Account not found")
+        lineup = battle_lineup(req.models, has_paid_plan(state))
+        pro, credits = battle_cost(lineup)
+        if (state.get("requests") or 0) < credits:
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Doesnt have requests" if (state.get("requests") or 0) <= 0 else "Not enough credits")
+        # Pro requests are taken up front (two battles at once can't both spend the last one)
+        # and given back for answers that fail.
+        if pro and not await take_premium_requests(user_id, pro):
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "No premium requests left")
+
+        slots = random.sample(lineup, len(lineup))
+        prompt = generate_main_promt(
+            current_chat_messages = [],
+            user_facts = await get_user_fact(user_id = user_id),
+            current_message = text,
+        )
+        battle_id = str(uuid.uuid4())
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("BATTLE START ERROR")
+        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
+
+    answers = [""] * len(slots)
+    settled = False
+
+    async def settle():
+        nonlocal settled
+        if settled:
+            return
+        settled = True
+        ok = [bool(a.strip()) for a in answers]
+        refund = sum(1 for i, m in enumerate(slots) if m in expensive_models and not ok[i])
+        spent = sum(model_credits(m) for i, m in enumerate(slots) if m not in expensive_models and ok[i])
+        if refund:
+            await refund_premium_requests(user_id, refund)
+        if spent:
+            await minus_requests(user_id, spent)
+        if any(ok):
+            key = os.getenv("HASH_MESSAGES_KEY")
+            await battle_store.save_battle(battle_id, {
+                "user_id": user_id,
+                "request": encrypt(text, key),
+                "models": slots,
+                "answers": [encrypt(a.strip(), key) if ok[i] else "" for i, a in enumerate(answers)],
+                "ok": ok,
+            })
+            await write_record(user_id = user_id)
+            if not await plus_one_streak_day(user_id = user_id):
+                await reset_streak(user_id = user_id)
+
+    async def events():
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def run(slot:int, model:str):
+            try:
+                async for piece in stream_chat_gpt(prompt, model):
+                    answers[slot] += piece
+                    await queue.put({"slot": slot, "delta": piece})
+            except Exception:
+                logger.exception("BATTLE STREAM ERROR")
+            await queue.put({"slot": slot, "done": True} if answers[slot].strip() else {"slot": slot, "error": "Error while generating"})
+
+        tasks = [asyncio.create_task(run(i, m)) for i, m in enumerate(slots)]
+        try:
+            yield sse({"battle_id": battle_id, "slots": len(slots)})
+            left = len(slots)
+            while left:
+                event = await queue.get()
+                if "delta" not in event:
+                    left -= 1
+                yield sse(event)
+        except asyncio.CancelledError:
+            # The page was closed mid-battle: keep (and charge for) what the models already wrote.
+            for task in tasks:
+                task.cancel()
+            await asyncio.shield(settle())
+            raise
+        try:
+            await settle()
+        except Exception:
+            logger.exception("BATTLE SAVE ERROR")
+        yield sse({"done": True})
+
+    return StreamingResponse(events(), media_type = "text/event-stream",
+        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+async def own_battle(battle_id:str, user_id:str) -> dict:
+    battle = await battle_store.load_battle(battle_id)
+    if not battle or battle.get("user_id") != user_id:
+        raise HTTPException(status_code = status.HTTP_404_NOT_FOUND, detail = "Battle not found")
+    return battle
+
+
+@app.post("/battle/vote")
+@limiter.limit("30/minute")
+async def battle_vote_handler(request:Request, req:BattleVote, user_data:dict = Depends(get_current_user)):
+    """Reveals the models. The first call of a battle counts as its vote (if it names a winner and all
+    three answered), so the leaderboard gets one vote per battle."""
+    try:
+        battle = await own_battle(req.battle_id, user_data["user_id"])
+        if req.winner is not None and not (0 <= req.winner < len(battle["models"]) and battle["ok"][req.winner]):
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Bad vote")
+        if await battle_store.claim_vote(req.battle_id) and req.winner is not None and all(battle["ok"]):
+            await battle_store.record_vote(battle["models"], battle["models"][req.winner])
+        return {"models": battle["models"]}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("BATTLE VOTE ERROR")
+        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
+
+
+@app.post("/battle/continue")
+@limiter.limit("20/minute")
+async def battle_continue_handler(request:Request, req:BattleContinue, user_data:dict = Depends(get_current_user)):
+    """A new chat with the question and the chosen answer, to go on talking with that model."""
+    try:
+        user_id = user_data["user_id"]
+        battle = await own_battle(req.battle_id, user_id)
+        if not (0 <= req.slot < len(battle["models"]) and battle["ok"][req.slot]):
+            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Bad answer")
+        chat_id = await create_chat(user_id)
+        model = battle["models"][req.slot]
+        await create_message(
+            user_id = user_id,
+            chat_id = chat_id,
+            message = battle["request"],
+            response = battle["answers"][req.slot],
+            model_name = model,
+        )
+        await update_chat_last_message_date(chat_id)
+        return {"chat_id": chat_id, "model": model}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("BATTLE CONTINUE ERROR")
+        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
+
+
+@app.get("/battle/leaderboard")
+@limiter.limit("30/minute")
+async def battle_leaderboard_handler(request:Request, user_data:dict = Depends(get_current_user)):
+    """Models by share of battles won (smoothed, so a model with 2 wins out of 2 doesn't top the list)."""
+    try:
+        rows, votes = await battle_store.leaderboard()
+        rows = [r for r in rows if r["games"] >= BATTLE_MIN_GAMES]
+        for row in rows:
+            row["rate"] = round(row["wins"] / row["games"], 4)
+        rows.sort(key = lambda r: (r["wins"] + 1) / (r["games"] + 3), reverse = True)
+        return {"models": rows, "votes": votes}
+    except Exception:
+        logger.exception("BATTLE LEADERBOARD ERROR")
+        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, detail = "Server error")
 
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024

@@ -7,6 +7,7 @@ import { PACKS, rubles, countdownText, startCountdowns } from "./plans.js";
 import { improveButton } from "./prompt-improve.js";
 import { VIDEO_ACCEPT, isVideoFile, isAnyVideoFile, videoSeconds } from "./files.js";
 import { isImageFile, prepareImage } from "./image-prep.js";
+import { CLIP_MODEL, clipButton, openClipDialog } from "./clip.js";
 
 const SETTINGS_KEY = "veora_video_settings";
 const MAX_FRAME_BYTES = 5 * 1024 * 1024;     // backend MAX_IMAGE_SIZE
@@ -147,8 +148,19 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
   const costLine = h("div", { class: "vs-cost" });
   const genBtn = h("button", { class: "btn vs-generate", type: "button", onclick: generate });
   const footer = h("div", { class: "vs-footer" }, costLine, genBtn);
+  const openClip = (idea = "") => openClipDialog({
+    getProfile: () => st.profile || getProfile(),
+    idea,
+    onCreated: (item) => {
+      st.items = [item, ...st.items.filter((v) => v.id !== item.id)];
+      renderGallery();
+      startPolling();
+      onChange();
+    },
+  });
   const panel = h("aside", { class: "vs-panel" },
     h("div", { class: "vs-panel-scroll" },
+      clipButton(() => openClip()),
       h("div", { class: "vs-field" },
         h("div", { class: "vs-field-head" }, h("span", {}, "Prompt"),
           h("span", { class: "vs-head-right" }, counter, improveButton({ field: prompt, kind: "video", getProfile, label: "Improve" }))),
@@ -495,14 +507,15 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
           h("span", { class: "spinner" }),
           h("strong", {}, v.status === "processing" ? "Generating…" : "In queue…"),
           h("small", { class: "vs-elapsed", "data-started": String(started) }, formatElapsed(Date.now() - started)),
-          h("small", {}, "Usually takes 1–3 minutes")));
+          h("small", {}, v.model === CLIP_MODEL ? "Song, scenes and the cut take 3–6 minutes" : "Usually takes 1–3 minutes")));
     } else {
       media = h("div", { class: "vs-media failed", style: `aspect-ratio:${w}/${hh}` },
         h("div", { class: "vs-working" }, ICON.alert(),
           h("strong", {}, v.error || "The video couldn't be generated. Please try again."),
-          h("small", {}, v.cost > 1 ? `${v.cost} video credits were refunded.` : "Your video credit was refunded.")));
+          h("small", {}, v.model === CLIP_MODEL ? "The credits for the clip were refunded."
+            : v.cost > 1 ? `${v.cost} video credits were refunded.` : "Your video credit was refunded.")));
     }
-    const model = st.models.find((m) => m.id === v.model);
+    const model = v.model === CLIP_MODEL ? { name: "Clip in a minute" } : st.models.find((m) => m.id === v.model);
     return h("article", { class: `vs-card ${v.status}`, "data-id": v.id },
       media,
       h("div", { class: "vs-card-body" },
@@ -598,7 +611,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
       ratio: x.aspect_ratio,
       name: `veora-video-${x.id}.mp4`,
       meta: [
-        st.models.find((m) => m.id === x.model)?.name,
+        x.model === CLIP_MODEL ? "Clip in a minute" : st.models.find((m) => m.id === x.model)?.name,
         x.duration && `${x.duration}s`,
         x.resolution,
         x.aspect_ratio,
@@ -609,6 +622,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
   }
 
   function reuse(v) {
+    if (v.model === CLIP_MODEL) { openClip(v.prompt || ""); return; }
     if (v.model && st.models.some((m) => m.id === v.model)) pickModel(v.model);
     if (v.duration) st.duration = v.duration;
     if (v.aspect_ratio) st.aspect = v.aspect_ratio;
