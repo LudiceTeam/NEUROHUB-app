@@ -1224,6 +1224,9 @@ export function renderApp(root, logout) {
     thread.classList.remove("thread-in");
     void thread.offsetWidth;
     thread.classList.add("thread-in");
+    // Only once: left on, every message drawn later (each frame of a typed answer) would replay the fade.
+    clearTimeout(threadInTimer);
+    threadInTimer = setTimeout(() => thread.classList.remove("thread-in"), 700);
     if (VOICE_MODELS.has(state.model)) studio.setGenerations(collectGenerations());
     watchPendingVideos(id);
   }
@@ -1702,6 +1705,7 @@ export function renderApp(root, logout) {
 
   // Redraws only the answer being streamed, at most once a frame, and keeps the view pinned to the bottom.
   let streamFrame = 0;
+  let threadInTimer = 0;
   function renderStreaming(m) {
     if (streamFrame) return;
     streamFrame = requestAnimationFrame(() => {
@@ -1713,8 +1717,15 @@ export function renderApp(root, logout) {
     const el = thread.children[state.messages.indexOf(m)];
     if (!el) return;   // another chat is open now
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+    thread.classList.remove("thread-in");
     // Three answers are updated in place, so a swipe between them on a phone isn't reset.
-    if (!(m.compare && updateCompare(m))) el.replaceWith(renderMessage(m));
+    if (m.compare && updateCompare(m)) { /* done */ }
+    else {
+      // While typing only the text block changes: the message itself stays put, nothing re-animates.
+      const md = el === m.el && el.classList.contains("streaming") && !m.compare && el.querySelector(".msg-body > .md");
+      if (md) md.replaceWith(markdown(m.text));
+      else el.replaceWith(renderMessage(m));
+    }
     if (atBottom) scroller.scrollTop = scroller.scrollHeight;
   }
 
