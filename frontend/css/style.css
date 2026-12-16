@@ -2834,4 +2834,5 @@ button.promo-banner:hover { background: color-mix(in srgb, var(--accent) 16%, va
 .gpt-bar .icon-btn .icon { width: 15px; height: 15px; }
 .gpt-bar-toggle { display: grid; place-items: center; padding: 4px; border: 0; background: none; border-radius: 999px; }
 @keyframes gpt-bar-in { from { opacity: 0; transform: translateY(6px); } }
+.gpt-bar.leaving { opacity: 0; transform: translateY(6px); transition: opacity .2s .08s, transform .2s .08s; }
 @media (prefers-reduced-motion: reduce) { .gpt-switch, .gpt-switch-knob, .gpt-bar { transition: none; animation: none; } }

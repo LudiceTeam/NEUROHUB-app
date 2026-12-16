@@ -676,10 +676,11 @@ export function renderApp(root, logout) {
   // ---------- custom GPTs ----------
   const activeGpt = () => state.gpts.find((g) => g.gpt_id === state.activeGpt) || null;
 
+  // Only what a GPT changes: the menu, the bar above the message box, the placeholder and the empty chat.
   function renderGptState() {
     picker.setGpts(state.gpts, state.activeGpt);
     renderGptBar();
-    updateMode();
+    renderPlaceholder();
     if (!state.messages.length) renderThread();
   }
 
@@ -692,23 +693,29 @@ export function renderApp(root, logout) {
     renderGptState();
   }
 
-  async function selectGpt(g) {
-    if (state.activeGpt === g.gpt_id) return;
-    try {
-      await api.selectGpt(g.gpt_id);
-      state.activeGpt = g.gpt_id;
-    } catch (e) { toast(errorText(e)); }
+  // The switch answers at once; the server is told in the background, in order, and only the last
+  // flip of a quick series is sent. If the server refuses, the real state is loaded back.
+  let gptSeq = 0;
+  let gptQueue = Promise.resolve();
+  function setActiveGpt(id) {
+    if (state.activeGpt === id) return;
+    const seq = ++gptSeq;
+    state.activeGpt = id;
     renderGptState();
+    gptQueue = gptQueue.then(async () => {
+      if (seq !== gptSeq) return;
+      try {
+        if (id) await api.selectGpt(id);
+        else await api.unselectGpt();
+      } catch (e) {
+        if (seq !== gptSeq) return;
+        toast(errorText(e));
+        await loadGpts();
+      }
+    });
   }
-
-  async function turnOffGpt() {
-    if (!state.activeGpt) return;
-    try {
-      await api.unselectGpt();
-      state.activeGpt = null;
-    } catch (e) { toast(errorText(e)); }
-    renderGptState();
-  }
+  const selectGpt = (g) => setActiveGpt(g.gpt_id);
+  const turnOffGpt = () => setActiveGpt(null);
 
   // Above the message box while a custom GPT is on: whose instructions apply, which model answers,
   // and a switch to turn it off.
@@ -723,8 +730,10 @@ export function renderApp(root, logout) {
         h("small", {}, h("span", {}, "Custom GPT on"), h("span", { "aria-hidden": "true" }, " · "), h("span", { class: "gpt-bar-model" }, modelLabel(state.model)))),
       h("button", { class: "icon-btn tiny", type: "button", title: "Edit GPT", "aria-label": "Edit GPT", onclick: () => editGpt(g) }, icon("edit")),
       h("button", { class: "gpt-bar-toggle", type: "button", title: "Turn off", "aria-label": `Turn off ${g.gpt_name}`, onclick: () => {
+        // The knob slides first, then the bar folds away.
         gptBar.querySelector(".gpt-switch")?.classList.remove("on");
-        turnOffGpt();
+        gptBar.classList.add("leaving");
+        setTimeout(() => { gptBar.classList.remove("leaving"); turnOffGpt(); }, 260);
       } }, gptSwitch(true)));
   }
 
@@ -1012,6 +1021,13 @@ export function renderApp(root, logout) {
 
   // Voice models open the TTS studio; the chat composer also refuses images for them.
   let listMode = null;   // the mode the sidebar list was drawn for
+  function renderPlaceholder() {
+    textarea.placeholder = VOICE_MODELS.has(state.model) ? "Text to read aloud…"
+      : VIDEO_MODELS.has(state.model) ? "Describe the video you want — attach a photo to animate it…"
+      : activeGpt() ? `Message ${activeGpt().gpt_name}…`
+      : "Message Veora…";
+  }
+
   function updateMode() {
     renderWebBtn();
     renderGptBar();
@@ -1070,10 +1086,7 @@ export function renderApp(root, logout) {
       musicStudio.hide();
       renderThread();
     }
-    textarea.placeholder = voice ? "Text to read aloud…"
-      : VIDEO_MODELS.has(state.model) ? "Describe the video you want — attach a photo to animate it…"
-      : activeGpt() ? `Message ${activeGpt().gpt_name}…`
-      : "Message Veora…";
+    renderPlaceholder();
     attachBtn.disabled = voice;
     attachBtn.title = voice ? "Voice models don't accept files" : "Attach photos, videos or files";
     if (voice && (state.attachments.length || state.docs.length || state.video)) {

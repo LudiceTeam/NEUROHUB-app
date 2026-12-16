@@ -252,11 +252,13 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
   function gptOption(g) {
     const selected = g.gpt_id === activeGpt;
     const preview = (g.gpt_promt || "").replace(/\s+/g, " ").slice(0, 80);
+    // Flips in place (no list rebuild), so the knob slides at once; the server hears about it in the background.
     const toggle = () => {
-      activeGpt = selected ? null : g.gpt_id;   // flip at once; the app confirms with setGpts
+      const on = activeGpt !== g.gpt_id;
+      activeGpt = on ? g.gpt_id : null;
       renderTrigger();
-      renderList();
-      gpt.onToggle?.(g, !selected);
+      syncGptRows();
+      gpt.onToggle?.(g, on);
     };
     const row = h("div", {
       class: `model-option gpt-option${selected ? " selected" : ""}`, role: "option", tabindex: "-1",
@@ -276,6 +278,19 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
       gptSwitch(selected, g.gpt_name));
     return row;
   }
+
+  // Updates the switches of the rows already on screen.
+  function syncGptRows() {
+    list.querySelectorAll(".gpt-option").forEach((row) => {
+      const on = row.dataset.gpt === activeGpt;
+      row.classList.toggle("selected", on);
+      row.setAttribute("aria-selected", String(on));
+      const sw = row.querySelector(".gpt-switch");
+      sw?.classList.toggle("on", on);
+      sw?.setAttribute("aria-checked", String(on));
+    });
+  }
+  const gptsKey = (arr) => arr.map((g) => `${g.gpt_id}\u0001${g.gpt_name}\u0001${g.gpt_promt}`).join("\u0002");
 
   function gptGroup(q) {
     if (!gpt) return null;
@@ -414,7 +429,13 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
     get value() { return current; },
     setValue(id) { current = id; renderTrigger(); },
     refresh() { renderTrigger(); if (open) renderList(); },
-    setGpts(list, active) { gpts = list; activeGpt = active; renderTrigger(); if (open) renderList(); },
+    setGpts(next, active) {
+      const same = gptsKey(next) === gptsKey(gpts);
+      gpts = next;
+      activeGpt = active;
+      renderTrigger();
+      if (open) (same ? syncGptRows() : renderList());
+    },
   };
 }
 
