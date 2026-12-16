@@ -23,6 +23,7 @@ yk_subscriptions_table = Table(
     metadata_obj,
     Column("user_id",String,primary_key=True,unique=True),
     Column("plan",String),
+    Column("months",Integer),             # 1 (monthly) | 12 (yearly); empty means monthly
     Column("payment_method_id",String),   # saved card for auto-renewal
     Column("card_title",String),          # e.g. "Bank card *4444"
     Column("auto_renew",Boolean),

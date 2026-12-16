@@ -110,6 +110,11 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
   const canCreate = () => paid() || (st.credits ?? 0) > 0;
   const canEdit = () => paid() || (st.profile?.["Packs Bought"] ?? 0) > 0;
   const canUse = () => (st.ref ? canEdit() : canCreate());
+  // Accounts that never paid make the trial video with settings that fit their credit (and get the Veora mark).
+  // What a pack adds (1080p, longer clips, no mark) stays visible behind a lock with the pack price.
+  const trial = () => Boolean(st.profile) && !paid() && !((st.profile?.["Packs Bought"] ?? 0) > 0);
+  const fits = (m, duration, resolution) => videoCost(m, duration, resolution, st.creditUsd) <= Math.max(1, st.credits ?? 1);
+  const unlock = () => openOffer(st.profile, "video");
   const pending = () => st.items.some((v) => v.status === "pending" || v.status === "processing");
 
   function saveSettings() {
@@ -158,13 +163,36 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
   addEventListener("veora:packs", () => drawUpsell());
 
   // ---------- settings ----------
-  function chipGroup(label, values, current, onPick, render = (v) => v) {
+  // locked(v): the option needs a pack; it shows a lock and opens the packs instead.
+  function chipGroup(label, values, current, onPick, render = (v) => v, locked = () => false) {
     return h("div", { class: "vs-field" },
       h("div", { class: "vs-field-head" }, h("span", {}, label)),
-      h("div", { class: "vs-chips", role: "radiogroup", "aria-label": label }, values.map((v) => h("button", {
-        class: `vs-chip${v === current ? " selected" : ""}`, type: "button", role: "radio", "aria-checked": String(v === current),
-        onclick: () => onPick(v),
-      }, render(v)))));
+      h("div", { class: "vs-chips", role: "radiogroup", "aria-label": label }, values.map((v) => locked(v)
+        ? h("button", { class: "vs-chip locked", type: "button", title: "Available in a video pack", onclick: unlock }, render(v), icon("lock"))
+        : h("button", {
+          class: `vs-chip${v === current ? " selected" : ""}`, type: "button", role: "radio", "aria-checked": String(v === current),
+          onclick: () => onPick(v),
+        }, render(v)))));
+  }
+
+  // Trial: the best resolution and the longest clip that still fit the credit (without saving them as the user's choice).
+  function fitTrial(m) {
+    if (!trial()) return;
+    if (!fits(m, m.durations[0], st.resolution)) st.resolution = [...m.resolutions].reverse().find((r) => fits(m, m.durations[0], r)) || m.resolutions[0];
+    if (!fits(m, st.duration, st.resolution)) st.duration = [...m.durations].reverse().find((d) => d <= st.duration && fits(m, d, st.resolution)) ?? m.durations[0];
+  }
+
+  // "In a pack: 1080p · up to 15 s · no watermark — from 119 ₽", for the trial.
+  function packPerks() {
+    const res = st.models.flatMap((x) => x.resolutions).sort((a, b) => parseInt(b) - parseInt(a))[0];
+    const longest = Math.max(...st.models.flatMap((x) => x.durations));
+    const prices = PACKS.filter((p) => p.video > 0).map((p) => p.rub);
+    return h("button", { class: "vs-locks", type: "button", onclick: unlock },
+      h("span", { class: "vs-locks-icon" }, icon("lock")),
+      h("span", { class: "vs-locks-text" },
+        h("strong", {}, res, " · ", `up to ${longest} s`, " · ", "no watermark"),
+        h("small", {}, `Available in a pack — from ${rubles(Math.min(...prices))}`)),
+      h("span", { class: "vs-locks-go" }, "Unlock"));
   }
 
   function aspectIcon(r) {
@@ -283,15 +311,18 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
       renderFooter();
       return;
     }
+    if (!st.ref) fitTrial(m);
     const durations = m.durations;
+    // On the trial the slider stops at the longest clip the credit covers; the rest is behind the lock.
+    const top = trial() ? [...durations].reverse().find((d) => fits(m, d, st.resolution)) ?? durations[0] : durations.at(-1);
     const slider = h("input", {
-      class: "vs-range", type: "range", min: String(durations[0]), max: String(durations.at(-1)), step: "1",
-      value: String(st.duration), "aria-label": "Duration in seconds",
-      style: `--p:${((st.duration - durations[0]) / (durations.at(-1) - durations[0] || 1)) * 100}%`,
+      class: "vs-range", type: "range", min: String(durations[0]), max: String(top), step: "1",
+      value: String(st.duration), "aria-label": "Duration in seconds", disabled: top === durations[0],
+      style: `--p:${((st.duration - durations[0]) / (top - durations[0] || 1)) * 100}%`,
       oninput: () => {
         st.duration = Number(slider.value);
         durLabel.textContent = `${st.duration} s`;
-        slider.style.setProperty("--p", `${((st.duration - durations[0]) / (durations.at(-1) - durations[0] || 1)) * 100}%`);
+        slider.style.setProperty("--p", `${((st.duration - durations[0]) / (top - durations[0] || 1)) * 100}%`);
         saveSettings();
         renderFooter();
       },
@@ -334,12 +365,18 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
         })), "video")),
 
       chipGroup("Aspect ratio", m.aspect_ratios, st.aspect, (v) => { st.aspect = v; saveSettings(); renderSettings(); }, aspectIcon),
-      chipGroup("Resolution", m.resolutions, st.resolution, (v) => { st.resolution = v; saveSettings(); renderSettings(); }),
+      chipGroup("Resolution", m.resolutions, st.resolution, (v) => { st.resolution = v; saveSettings(); renderSettings(); }, undefined,
+        (v) => trial() && !fits(m, durations[0], v)),
 
       h("div", { class: "vs-field" },
         h("div", { class: "vs-field-head" }, h("span", {}, "Duration"), durLabel),
         slider,
-        h("div", { class: "vs-range-ends" }, h("span", {}, `${durations[0]} s`), h("span", {}, `${durations.at(-1)} s`))),
+        h("div", { class: "vs-range-ends" }, h("span", {}, `${durations[0]} s`),
+          top < durations.at(-1)
+            ? h("button", { class: "vs-range-lock", type: "button", title: "Available in a video pack", onclick: unlock },
+              `${top} s`, icon("lock"), `up to ${durations.at(-1)} s`)
+            : h("span", {}, `${durations.at(-1)} s`))),
+      trial() && packPerks(),
 
       m.audio && h("label", { class: "vs-switch-row" },
         h("span", { class: "vs-switch-text" }, st.audio ? ICON.sound() : ICON.mute(),
@@ -680,8 +717,9 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
       clampToModel();
       renderSettings();
     },
-    setCredits(n) { st.credits = n; renderFooter(); drawUpsell(); },
-    setPlan(profile) { st.profile = profile; renderFooter(); drawUpsell(); },
+    // Settings too: the trial's locks depend on the plan and the credits.
+    setCredits(n) { st.credits = n; renderSettings(); drawUpsell(); },
+    setPlan(profile) { st.profile = profile; renderSettings(); drawUpsell(); },
     // Loads models and the gallery while hidden, so the studio opens filled in.
     prefetch() { loadModels(); loadItems(); },
     show() {

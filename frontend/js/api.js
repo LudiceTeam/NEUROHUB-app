@@ -214,7 +214,7 @@ export const api = {
   videoModels: () => request("/videos/models"),
   musicModels: () => request("/music/models"),
   imageModels: () => request("/images/models"),
-  yookassaCheckout: (plan) => post("/yookassa/checkout", { plan }),
+  yookassaCheckout: (plan, months = 1) => post("/yookassa/checkout", { plan, months }),
   yookassaSubscription: () => request("/yookassa/subscription"),
   yookassaCancel: () => post("/yookassa/cancel", {}),
   yookassaResume: () => post("/yookassa/resume", {}),

@@ -304,6 +304,10 @@ REASONING_MODELS = {
 # YooKassa: plan prices in rubles for 30 days (mirror frontend/js/plans.js).
 PLAN_PRICES_RUB = {"starter": 499, "basic": 890, "plus": 1890, "premium": 2990, "max": 5990, "elite": 12990}
 PLAN_TITLES = {"starter": "Starter", "basic": "Basic", "plus": "Plus", "premium": "Premium", "max": "Max", "elite": "Elite"}
+# Paying for a year at once: about −20% against 12 monthly payments (mirror frontend/js/plans.js).
+# Pro requests and videos still refill every 30 days, the plan just lasts PLAN_YEAR_DAYS.
+PLAN_PRICES_YEAR_RUB = {"starter": 4790, "basic": 8490, "plus": 17990, "premium": 28690, "max": 57490, "elite": 124690}
+PLAN_YEAR_DAYS = 365
 RENEWAL_RETRIES = 3          # failed auto-renewal attempts (one a day) before the plan ends
 
 # Photo studio: every image model goes through OpenRouter's Images API (POST /api/v1/images).

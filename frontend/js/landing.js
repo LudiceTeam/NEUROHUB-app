@@ -1,7 +1,7 @@
 import { MODEL_GROUPS } from "./config.js";
 import { languageSwitch } from "./i18n.js";
 import { SELLER as S, CONTACT_EMAIL } from "./legal.js";
-import { PLANS, PACKS, FREE_PLAN, planFeatures, rubles, refreshPacks, packPromo, countdownText, startCountdowns } from "./plans.js";
+import { PLANS, PACKS, FREE_PLAN, planFeatures, rubles, refreshPacks, packPromo, countdownText, startCountdowns, yearDeal, YEAR_PERCENT } from "./plans.js";
 
 // Seller details required for payments (YooKassa) and consumer law (data lives in legal.js).
 const SELLER = [
@@ -202,13 +202,18 @@ export function renderLanding(root, { onLogin, onSignup }) {
           <div><strong>Free</strong><b class="l-free-price">${rubles(0)}</b><span>${FREE_PLAN.requests} credits a day with fast models (GPT-6 Luna, Llama 4, Gemma, Mistral) plus a free Pro request every day and one free video. Every paid plan unlocks all models.</span><span class="l-free-perks">Custom GPTs · folders · shared chats · translation · voice input · daily streaks · encrypted history</span></div>
           <button class="l-btn ghost" type="button" data-action="signup">Start free</button>
         </div>
+        <div class="l-period reveal" role="group" aria-label="Billing period">
+          <button type="button" class="active" data-period="1" aria-pressed="true">Monthly</button>
+          <button type="button" data-period="12" aria-pressed="false">Yearly <span>−${YEAR_PERCENT}%</span></button>
+        </div>
         <div class="l-plans">
           ${PLANS.map((p) => `
             <article class="l-plan reveal${p.popular ? " popular" : ""}">
               ${p.popular ? '<span class="l-badge">Most popular</span>' : ""}
               <h3>${p.name}</h3>
               <p class="l-plan-note">${p.note}</p>
-              <div class="l-plan-price"><strong>${rubles(p.rub)}</strong><span>/ month</span></div>
+              <div class="l-plan-price l-month"><strong>${rubles(p.rub)}</strong><span>/ month</span></div>
+              <div class="l-plan-price l-year"><div><strong>${rubles(p.year)}</strong><span>/ year</span></div><small><s>${rubles(p.rub * 12)}</s><span>${rubles(yearDeal(p).perMonth)} a month</span><b>Save ${rubles(yearDeal(p).save)}</b></small></div>
               <div class="l-plan-num small"><strong>${p.requests}</strong><span>credits / day</span></div>
               <div class="l-plan-num small"><strong>${p.premium}</strong><span>Pro requests / month</span></div>
               <ul>
@@ -217,7 +222,8 @@ export function renderLanding(root, { onLogin, onSignup }) {
               <button class="l-btn ${p.popular ? "primary" : "ghost"} block" type="button" data-action="signup">Get ${p.name}</button>
             </article>`).join("")}
         </div>
-        <p class="l-plans-more reveal">Prices in rubles for 30 days. Cancel anytime.</p>
+        <p class="l-plans-more reveal l-month">Prices in rubles for 30 days. Cancel anytime.</p>
+        <p class="l-plans-more reveal l-year">The price is for a year (365 days). Pro requests and videos refill every 30 days.</p>
         ${packsBlock()}
       </section>
 
@@ -291,6 +297,13 @@ export function renderLanding(root, { onLogin, onSignup }) {
     const action = e.target.closest("[data-action]")?.dataset.action;
     if (action === "login") onLogin();
     if (action === "signup") onSignup();
+    // Monthly / Yearly prices.
+    const period = e.target.closest("[data-period]");
+    if (period) {
+      for (const b of period.parentElement.children) b.setAttribute("aria-pressed", String(b === period));
+      for (const b of period.parentElement.children) b.classList.toggle("active", b === period);
+      period.closest("section").classList.toggle("yearly", period.dataset.period === "12");
+    }
     // Section links scroll smoothly without touching the auth hash routes.
     // Links to the legal pages (#offer, …) have no section here and navigate normally.
     const link = e.target.closest('a[href^="#"]');

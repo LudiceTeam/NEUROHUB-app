@@ -15,13 +15,21 @@ export const PACKS = [
 ];
 
 export const PLANS = [
-  { id: "starter", name: "Starter", rub: 499, requests: 40, premium: 8, videos: 0, voices: 0, photos: 3, note: "Unlock every model" },
-  { id: "basic", name: "Basic", rub: 890, requests: 80, premium: 18, videos: 0, voices: 1, photos: 5, note: "For everyday chats" },
-  { id: "plus", name: "Plus", rub: 1890, requests: 150, premium: 40, videos: 2, voices: 3, photos: 5, note: "Add video & voices", popular: true },
-  { id: "premium", name: "Premium", rub: 2990, requests: 260, premium: 75, videos: 4, voices: 5, photos: 5, note: "For power users" },
-  { id: "max", name: "Max", rub: 5990, requests: 520, premium: 150, videos: 8, voices: 10, photos: 5, note: "For heavy creators" },
-  { id: "elite", name: "Elite", rub: 12990, requests: 1100, premium: 330, videos: 18, voices: 15, photos: 5, note: "No compromises" },
+  { id: "starter", year: 4790, name: "Starter", rub: 499, requests: 40, premium: 8, videos: 0, voices: 0, photos: 3, note: "Unlock every model" },
+  { id: "basic", year: 8490, name: "Basic", rub: 890, requests: 80, premium: 18, videos: 0, voices: 1, photos: 5, note: "For everyday chats" },
+  { id: "plus", year: 17990, name: "Plus", rub: 1890, requests: 150, premium: 40, videos: 2, voices: 3, photos: 5, note: "Add video & voices", popular: true },
+  { id: "premium", year: 28690, name: "Premium", rub: 2990, requests: 260, premium: 75, videos: 4, voices: 5, photos: 5, note: "For power users" },
+  { id: "max", year: 57490, name: "Max", rub: 5990, requests: 520, premium: 150, videos: 8, voices: 10, photos: 5, note: "For heavy creators" },
+  { id: "elite", year: 124690, name: "Elite", rub: 12990, requests: 1100, premium: 330, videos: 18, voices: 15, photos: 5, note: "No compromises" },
 ];
+
+// year: the price of 365 days paid at once (mirror PLAN_PRICES_YEAR_RUB); Pro requests and videos still refill every 30 days.
+/** What a year costs against 12 monthly payments: { perMonth, save, percent }. */
+export function yearDeal(plan) {
+  const full = plan.rub * 12;
+  return { perMonth: Math.round(plan.year / 12), save: full - plan.year, percent: Math.round((1 - plan.year / full) * 100) };
+}
+export const YEAR_PERCENT = Math.min(...PLANS.map((p) => yearDeal(p).percent));
 
 // Everything a plan gives besides the daily credits and monthly Pro requests, best perks last.
 // Mirrors the backend gates: themes from Basic (appearance.js), prompt improver and streak restores
@@ -45,8 +53,8 @@ export function planFeatures(plan, modelCount = "30+") {
   ].filter(Boolean);
 }
 
-// "1 890 ₽": thin space between thousands, the ruble sign never wraps away from the number.
-export const rubles = (n) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ₽`;
+// "1 890 ₽": narrow no-break space between thousands, so neither the number nor the ruble sign ever wraps.
+export const rubles = (n) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ₽`;
 
 // ---------- today's pack prices ----------
 // The server knows the sale and the newcomer price (and charges exactly that): refreshPacks() copies its

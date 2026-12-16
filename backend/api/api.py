@@ -50,7 +50,7 @@ from backend.database.images_db.images_core import migrate_images_table,create_i
 from backend.database.payments_db.payments_core import migrate_payments_tables,save_payment,get_payment as get_yk_payment,claim_payment,set_payment_status,get_subscription,upsert_subscription,due_subscriptions
 from backend.api import yookassa_client
 from backend.api.images_util import to_model_format,fit_for_video,sniff_image_type,data_url,UnsupportedImage
-from backend.api.config import HELPER_MODEL,PLAN_PRICES_RUB,PLAN_TITLES,RENEWAL_RETRIES,REASONING_MODELS,WEB_SEARCH_RESULTS,WEB_SEARCH_CREDITS,WEB_SEARCH_PLANS,WEB_SEARCH_MODELS,WATERMARK_PLANS
+from backend.api.config import HELPER_MODEL,PLAN_PRICES_RUB,PLAN_PRICES_YEAR_RUB,PLAN_YEAR_DAYS,PLAN_TITLES,RENEWAL_RETRIES,REASONING_MODELS,WEB_SEARCH_RESULTS,WEB_SEARCH_CREDITS,WEB_SEARCH_PLANS,WEB_SEARCH_MODELS,WATERMARK_PLANS
 from backend.api.watermark import add_watermark,mark_layer_png
 from backend.api.file_text import extract_text,extension,UnsupportedFile,DOC_EXTENSIONS
 from backend.api.config import MAX_DOCS,MAX_DOC_SIZE,MAX_DOC_CHARS,DOC_CREDITS
@@ -3264,7 +3264,7 @@ async def chat_create_title(request:Request,req:CreateChatTitle,user_data:dict =
     try:
         user_id = user_data["user_id"]
         await check_ban(user_id)
-
+        
     except HTTPException:
         raise
     except Exception as e:
@@ -5271,12 +5271,25 @@ async def stripe_webhook(request:Request):
 SITE_URL = os.getenv("SITE_URL", "https://web.nexi.center")
 
 
-def plan_value(plan:str) -> str:
-    return f"{PLAN_PRICES_RUB[plan]:.2f}"
+def plan_months(months) -> int:
+    """1 or 12: how many months one payment covers (old rows and payments have none: monthly)."""
+    return 12 if str(months) == "12" else 1
 
 
-def plan_description(plan:str) -> str:
-    return f"Подписка Veora {PLAN_TITLES[plan]} на 30 дней"
+def plan_price(plan:str, months = 1) -> int:
+    return PLAN_PRICES_YEAR_RUB[plan] if plan_months(months) == 12 else PLAN_PRICES_RUB[plan]
+
+
+def plan_value(plan:str, months = 1) -> str:
+    return f"{plan_price(plan, months):.2f}"
+
+
+def plan_days(months) -> int:
+    return PLAN_YEAR_DAYS if plan_months(months) == 12 else 30
+
+
+def plan_description(plan:str, months = 1) -> str:
+    return f"Подписка Veora {PLAN_TITLES[plan]} на {'год' if plan_months(months) == 12 else '30 дней'}"
 
 
 async def end_yookassa_subscription(user_id:str, sub:dict):
@@ -5297,6 +5310,7 @@ async def apply_yookassa_payment(payment:dict):
     payment_id = payment["id"]
     metadata = payment.get("metadata") or {}
     user_id, plan, kind = metadata.get("user_id"), metadata.get("plan"), metadata.get("kind", "initial")
+    months = plan_months(metadata.get("months"))
     if kind == "pack":
         await apply_pack_payment(payment)
         return
@@ -5310,11 +5324,19 @@ async def apply_yookassa_payment(payment:dict):
     if payment.get("status") == "succeeded" and payment.get("paid"):
         if not await claim_payment(payment_id, "succeeded"):
             return   # already applied
+        # A new period starts today, or where the paid one ends (switching from monthly to yearly).
+        sub = await get_subscription(user_id) or {}
+        start = today
+        if sub.get("status") == "active" and sub.get("plan") == plan and sub.get("period_end") and sub["period_end"] > today:
+            start = sub["period_end"]
+        period_end = start + timedelta(days = plan_days(months))
         if has_paid_plan(await get_user_state(user_id)):
-            await renew_sub(user_id)
-        elif not await subscribe(user_id = user_id, sub_type = plan):
+            await renew_sub(user_id, period_end)
+        elif await subscribe(user_id = user_id, sub_type = plan):
+            await renew_sub(user_id, period_end)
+        else:
             logger.error("YOOKASSA: subscribe() refused for %s (%s) after payment %s", user_id, plan, payment_id)
-        values = {"plan": plan, "status": "active", "period_end": today + timedelta(days = 30), "retries": 0, "last_attempt": None}
+        values = {"plan": plan, "months": months, "status": "active", "period_end": period_end, "retries": 0, "last_attempt": None}
         method = payment.get("payment_method") or {}
         if kind == "initial":
             saved = bool(method.get("saved"))
@@ -5367,14 +5389,14 @@ async def renewal_tick():
             if sub.get("last_attempt") == today or sub.get("plan") not in PLAN_PRICES_RUB:
                 continue
             await upsert_subscription(user_id, last_attempt = today)
-            plan = sub["plan"]
+            plan, months = sub["plan"], plan_months(sub.get("months"))
             payment = await yookassa_client.create_recurring_payment(
-                plan_value(plan), plan_description(plan), sub["payment_method_id"],
+                plan_value(plan, months), plan_description(plan, months), sub["payment_method_id"],
                 await get_user_email_by_user_id(user_id),
-                {"user_id": user_id, "plan": plan, "kind": "renewal"},
+                {"user_id": user_id, "plan": plan, "months": months, "kind": "renewal"},
                 idempotence_key = f"renew-{user_id}-{sub['period_end']}-{sub.get('retries') or 0}",
             )
-            await save_payment(payment["id"], user_id, plan, plan_value(plan), "renewal")
+            await save_payment(payment["id"], user_id, plan, plan_value(plan, months), "renewal")
             if payment.get("status") in ("succeeded", "canceled"):
                 await apply_yookassa_payment(payment)
         except Exception:
@@ -5402,6 +5424,7 @@ async def start_renewals():
 
 class YooKassaCheckout(BaseModel):
     plan:str
+    months:int = 1     # 1 or 12
 
 
 @app.post("/yookassa/checkout")
@@ -5410,18 +5433,22 @@ async def yookassa_checkout_handler(request:Request, req:YooKassaCheckout, user_
     try:
         user_id = user_data["user_id"]
         await check_ban(user_id)
-        if req.plan not in PLAN_PRICES_RUB:
+        if req.plan not in PLAN_PRICES_RUB or req.months not in (1, 12):
             raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unknown plan")
         if has_paid_plan(await get_user_state(user_id)):
-            raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Already subscribed")
+            # The one change allowed on a paid plan: the same plan paid for a year (the year starts after the paid month).
+            sub = await get_subscription(user_id) or {}
+            switch_to_year = req.months == 12 and sub.get("status") == "active" and sub.get("plan") == req.plan and plan_months(sub.get("months")) == 1
+            if not switch_to_year:
+                raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Already subscribed")
         email = await get_user_email_by_user_id(user_id)
         if not email:
             raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Account not found")
         payment = await yookassa_client.create_first_payment(
-            plan_value(req.plan), plan_description(req.plan), f"{SITE_URL}/?checkout=success", email,
-            {"user_id": user_id, "plan": req.plan, "kind": "initial"},
+            plan_value(req.plan, req.months), plan_description(req.plan, req.months), f"{SITE_URL}/?checkout=success", email,
+            {"user_id": user_id, "plan": req.plan, "months": req.months, "kind": "initial"},
         )
-        await save_payment(payment["id"], user_id, req.plan, plan_value(req.plan), "initial")
+        await save_payment(payment["id"], user_id, req.plan, plan_value(req.plan, req.months), "initial")
         return {"payment_url": payment["confirmation"]["confirmation_url"]}
     except HTTPException:
         raise
@@ -5587,7 +5614,8 @@ async def yookassa_subscription_handler(request:Request, user_data:dict = Depend
         "can_renew": bool(sub.get("payment_method_id")),
         "period_end": sub["period_end"].isoformat() if sub.get("period_end") else None,
         "card": sub.get("card_title"),
-        "price": PLAN_PRICES_RUB.get(sub.get("plan")),
+        "months": plan_months(sub.get("months")),
+        "price": plan_price(sub["plan"], sub.get("months")) if sub.get("plan") in PLAN_PRICES_RUB else None,
     }}
 
 

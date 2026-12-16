@@ -350,12 +350,13 @@ async def unsubscribe(user_id:str,sub_type:str,force:bool = False) -> bool:
                 return False
 
 
-async def renew_sub(user_id:str):
+async def renew_sub(user_id:str, until = None):
+    """Moves the plan's end date: to `until` (a date) or 30 days from today."""
     async with AsyncSession(async_engine) as conn:
         async with conn.begin():
             try:
                 stmt = main_table.update().where(main_table.c.user_id == user_id).values(
-                    date = str(datetime.now().date() + timedelta(days = 30))
+                    date = str(until or datetime.now().date() + timedelta(days = 30))
                 )   
                 await conn.execute(stmt)
             except Exception as e:

@@ -88,9 +88,10 @@ html.landing-mode #app { height: auto; }
 }
 .l-emblem-core {
   position: absolute; inset: 88px; display: grid; place-items: center; border-radius: 24px;
-  background: #fff; border: 1px solid var(--l-border); box-shadow: 0 2px 4px rgba(27, 28, 26, .04), 0 14px 34px rgba(91, 79, 196, .18);
+  background: #0e0e12; overflow: hidden; box-shadow: 0 2px 4px rgba(27, 28, 26, .06), 0 14px 34px rgba(91, 79, 196, .28);
 }
-.l-emblem-core img { width: 58px; height: 58px; }
+/* The logo is the whole tile. */
+.l-emblem-core img { width: 100%; height: 100%; }
 .l-orbit { position: absolute; inset: 0; animation: orbit 60s linear infinite; }
 .l-orbit > span {
   position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
@@ -260,6 +261,18 @@ html.landing-mode #app { height: auto; }
 .l-plan ul { list-style: none; margin: 8px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 9px; flex: 1; }
 .l-plan li { position: relative; padding-left: 24px; font-size: 14px; color: #3a3b38; }
 .l-plan li::before { content: ""; position: absolute; left: 0; top: 4px; width: 14px; height: 14px; background: var(--l-accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27black%27 stroke-width=%272.4%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M5 13l4 4L19 7%27/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27black%27 stroke-width=%272.4%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M5 13l4 4L19 7%27/%3E%3C/svg%3E") center / contain no-repeat; }
+/* Monthly / Yearly switch: the section gets .yearly */
+.l-period { display: flex; width: max-content; margin: 0 auto 24px; padding: 4px; gap: 4px; border: 1px solid var(--l-border); border-radius: 999px; background: var(--l-surface); }
+.l-period button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 18px; border: 0; border-radius: 999px; background: none; color: var(--l-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .2s, color .2s; }
+.l-period button.active { background: var(--l-text); color: var(--l-bg); }
+.l-period button span { padding: 2px 7px; border-radius: 999px; background: #e5484d; color: #fff; font-size: 11.5px; }
+#plans:not(.yearly) .l-year, #plans.yearly .l-month { display: none; }
+.l-plan-price.l-year { flex-direction: column; align-items: flex-start; gap: 6px; }
+.l-plan-price.l-year > div { display: flex; align-items: baseline; gap: 6px; }
+.l-plan-price small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--l-muted); font-size: 13px; }
+.l-plan-price small > * { white-space: nowrap; }
+.l-plan-price small s { color: var(--l-dim); }
+.l-plan-price small b { padding: 2px 8px; border-radius: 999px; background: #e3f5e8; color: #18794e; font-size: 12px; font-weight: 600; }
 .l-plans-more { margin-top: 28px; color: var(--l-dim); font-size: 14px; text-align: center; }
 
 /* packs: pay once, no subscription */

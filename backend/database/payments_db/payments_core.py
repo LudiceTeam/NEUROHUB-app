@@ -1,7 +1,7 @@
 from backend.database.payments_db.payments_models import metadata_obj,yk_payments_table,yk_subscriptions_table
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy import select
+from sqlalchemy import select,text
 from datetime import datetime,timezone,date
 from typing import List
 from backend.api.config import async_engine
@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 async def migrate_payments_tables():
     async with async_engine.begin() as conn:
         await conn.run_sync(metadata_obj.create_all)
+        await conn.execute(text("ALTER TABLE yk_subscriptions_table ADD COLUMN IF NOT EXISTS months INTEGER"))
 
 
 # ---- payments ----

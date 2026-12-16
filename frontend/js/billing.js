@@ -1,20 +1,26 @@
 import { api } from "./api.js";
 import { h, icon, modal, toast, errorText, confirmModal } from "./dom.js";
 import { lang } from "./i18n.js";
-import { PLANS, PACKS, planFeatures, rubles, refreshPacks, packPromo, countdownText, startCountdowns } from "./plans.js";
+import { PLANS, PACKS, planFeatures, rubles, refreshPacks, packPromo, countdownText, startCountdowns, yearDeal, YEAR_PERCENT } from "./plans.js";
 import { CONTACT_EMAIL } from "./legal.js";
 
 const PLAN_NAMES = Object.fromEntries(PLANS.map((p) => [p.id, p.name]));
 // Payments go through YooKassa (Russian cards and SBP). false shows a "coming soon" notice instead.
 const PAYMENTS_READY = true;
 
-/** Pricing dialog with the ruble prices. */
-export function openPlans(profile) {
+/** Pricing dialog with the ruble prices. months: 1 or 12, which period is shown first. */
+export function openPlans(profile, months = 1) {
   const currentPlan = PLANS.find((p) => profile?.[p.name])?.id;
+  // Someone on a monthly plan may pay the same plan for a year; we learn the period from the subscription.
+  let currentMonths = currentPlan ? null : 1;
   return modal("Choose your plan", () => {
-    const note = h("p", { class: "muted small" },
-      currentPlan
-        ? `You're on ${PLAN_NAMES[currentPlan]}. To switch plans, cancel it in "Manage subscription" first.`
+    const note = h("p", { class: "muted small" });
+    const drawNote = () => note.replaceChildren(currentPlan
+      ? (months === 12 && currentMonths === 1
+        ? `You're on ${PLAN_NAMES[currentPlan]}. Pay it for a year: the year starts when the paid month ends.`
+        : `You're on ${PLAN_NAMES[currentPlan]}. To switch plans, cancel it in "Manage subscription" first.`)
+      : months === 12
+        ? "The price is for a year (365 days). Pro requests and videos refill every 30 days."
         : "Prices in rubles for 30 days. Cancel anytime.");
     const soon = (!PAYMENTS_READY || null) && h("div", { class: "plans-soon", role: "status" },
       h("span", { class: "plans-soon-icon", "aria-hidden": "true" }, icon("spark")),
@@ -22,13 +28,17 @@ export function openPlans(profile) {
         h("strong", {}, "Online payment is coming very soon"),
         h("span", {}, "We're connecting payment by Russian cards and SBP. Subscriptions will open in the next few days.")));
 
-    const grid = h("div", { class: "plans-grid" }, PLANS.map((plan) => {
+    const grid = h("div", { class: "plans-grid" });
+    const card = (plan) => {
       const current = plan.id === currentPlan;
-      const label = current ? "Current plan" : PAYMENTS_READY ? `Choose ${plan.name}` : "Coming soon";
+      const toYear = current && months === 12 && currentMonths === 1;
+      const label = toYear ? "Pay for a year" : current ? "Current plan" : PAYMENTS_READY ? `Choose ${plan.name}` : "Coming soon";
+      const deal = yearDeal(plan);
       const btn = h("button", {
-        class: `plan-btn${plan.popular ? " primary" : ""}${PAYMENTS_READY || current ? "" : " soon"}`, type: "button",
+        class: `plan-btn${plan.popular || toYear ? " primary" : ""}${PAYMENTS_READY || current ? "" : " soon"}`, type: "button",
         // One plan at a time: switching means turning off auto-renewal and waiting for the period to end.
-        disabled: current || (PAYMENTS_READY && Boolean(currentPlan)),
+        // The exception: the same plan paid for a year.
+        disabled: !toYear && (current || (PAYMENTS_READY && Boolean(currentPlan))),
         onclick: async () => {
           if (!PAYMENTS_READY) {
             toast("Online payment is coming very soon. Subscriptions will open in the next few days.", "info");
@@ -37,7 +47,7 @@ export function openPlans(profile) {
           btn.disabled = true;
           btn.textContent = "Opening payment…";
           try {
-            const { payment_url } = await api.yookassaCheckout(plan.id);
+            const { payment_url } = await api.yookassaCheckout(plan.id, months);
             location.href = payment_url;
           } catch (e) {
             toast(errorText(e));
@@ -50,13 +60,25 @@ export function openPlans(profile) {
         h("div", { class: "plan-head" }, h("h3", {}, plan.name),
           plan.popular && h("span", { class: "plan-badge" }, "Popular")),
         h("p", { class: "plan-note" }, plan.note),
-        h("div", { class: "plan-price" }, h("strong", {}, rubles(plan.rub)), h("span", {}, "/ month")),
+        months === 12
+          ? h("div", { class: "plan-price year" },
+            h("div", {}, h("strong", {}, rubles(plan.year)), h("span", {}, "/ year")),
+            h("small", {}, h("s", {}, rubles(plan.rub * 12)), h("span", {}, `${rubles(deal.perMonth)} a month`),
+              h("b", { class: "plan-save" }, `Save ${rubles(deal.save)}`)))
+          : h("div", { class: "plan-price" }, h("strong", {}, rubles(plan.rub)), h("span", {}, "/ month")),
         h("ul", {},
           h("li", {}, `${plan.requests} credits / day · all models`),
           h("li", {}, `${plan.premium} Pro requests / month`),
           planFeatures(plan).slice(1).map((text) => h("li", {}, text))),
         btn);
-    }));
+    };
+    const draw = () => { grid.replaceChildren(...PLANS.map(card)); drawNote(); };
+    const periods = periodSwitch(months, (m) => { months = m; draw(); });
+    draw();
+    if (currentPlan) {
+      api.yookassaSubscription().then((r) => { currentMonths = r?.result?.plan === currentPlan ? r.result.months || 1 : 12; draw(); })
+        .catch(() => {});
+    }
     // Soft light that follows the cursor, like the cards on the landing page.
     grid.addEventListener("pointermove", (e) => {
       const card = e.target.closest(".plan-card");
@@ -66,11 +88,30 @@ export function openPlans(profile) {
       card.style.setProperty("--my", `${e.clientY - r.top}px`);
     });
 
-    return h("div", { class: "stack plans" }, soon, compareNote(), grid,
+    return h("div", { class: "stack plans" }, soon, compareNote(), periods, grid,
       h("div", { class: "plans-foot" }, note, plansConsent()),
       h("h3", { class: "packs-title" }, "No subscription? Buy a pack"),
       packsGrid());
   }, { wide: true });
+}
+
+/** Monthly / Yearly −20% switch above the plans. */
+function periodSwitch(months, onChange) {
+  const btn = (m, ...label) => h("button", {
+    type: "button", class: `period-opt${m === months ? " active" : ""}`, "aria-pressed": String(m === months),
+    onclick: (e) => {
+      if (m === months) return;
+      months = m;
+      for (const b of e.currentTarget.parentElement.children) {
+        const on = b === e.currentTarget;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", String(on));
+      }
+      onChange(m);
+    },
+  }, ...label);
+  return h("div", { class: "period-switch", role: "group", "aria-label": "Billing period" },
+    btn(1, "Monthly"), btn(12, "Yearly", h("span", { class: "period-save" }, `−${YEAR_PERCENT}%`)));
 }
 
 // Price next to what people would otherwise pay: the strongest argument for Russian users.
@@ -211,7 +252,7 @@ export function openPortal() {
     const body = h("div", { class: "sub" },
       h("div", { class: "sub-hero skeleton" }, h("span", { class: "skel" }), h("span", { class: "skel skel-small" })),
       h("span", { class: "skel" }));
-    const date = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+    const date = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(lang === "ru" ? "ru-RU" : undefined, { day: "numeric", month: "long", year: "numeric" });
 
     async function setAutoRenew(sub, on, input) {
       if (!on && !(await confirmModal("Turn off auto-renewal?",
@@ -264,7 +305,7 @@ export function openPortal() {
           h("div", { class: "sub-hero-top" },
             h("div", {}, h("small", {}, "Your plan"), h("strong", { class: "sub-plan" }, plan?.name || sub.plan)),
             h("span", { class: `sub-status ${sub.auto_renew ? "on" : "off"}` }, sub.auto_renew ? "Active" : "Ends soon")),
-          sub.price && h("div", { class: "sub-price" }, h("strong", {}, rubles(sub.price)), h("span", {}, "/ month")),
+          sub.price && h("div", { class: "sub-price" }, h("strong", {}, rubles(sub.price)), h("span", {}, sub.months === 12 ? "/ year" : "/ month")),
           plan && h("div", { class: "sub-limits" },
             h("span", {}, `${plan.requests} credits / day`),
             h("span", {}, `${plan.premium} Pro requests / month`),
@@ -286,12 +327,19 @@ export function openPortal() {
             h("span", { class: "sub-row-icon" }, icon("refresh")),
             h("div", { class: "sub-row-text" },
               h("small", {}, "Auto-renewal"),
-              h("strong", {}, sub.auto_renew ? "Renews every 30 days" : sub.can_renew ? "Off" : "Off — no saved card")),
+              h("strong", {}, sub.auto_renew ? (sub.months === 12 ? "Renews every year" : "Renews every 30 days") : sub.can_renew ? "Off" : "Off — no saved card")),
             toggle)),
 
         h("p", { class: "sub-note muted small" }, sub.auto_renew
           ? "You can turn auto-renewal off at any time: the plan stays until the end of the paid period."
           : "When the paid period ends, your account switches to the Free plan. Nothing will be charged."),
+        // Monthly subscribers: the same plan for a year, cheaper.
+        plan && sub.months !== 12 && h("div", { class: "sub-year" },
+          h("span", { class: "sub-row-icon" }, icon("calendar")),
+          h("div", { class: "sub-row-text" },
+            h("strong", {}, `Pay for a year — save ${rubles(yearDeal(plan).save)}`, h("span", { class: "plan-save" }, `−${yearDeal(plan).percent}%`)),
+            h("small", {}, `${rubles(plan.year)} instead of ${rubles(plan.rub * 12)}. The year starts when the paid month ends.`)),
+          h("button", { class: "plan-btn primary", type: "button", onclick: () => { close(); openPlans({ [plan.name]: true }, 12); } }, "Pay for a year")),
         h("div", { class: "sub-actions" }, h("button", { class: "plan-btn", type: "button", onclick: () => close() }, "Close")));
     }
 
@@ -340,6 +388,6 @@ export async function handleBillingReturn({ reloadProfile, hasPlan, packsBought 
 function plansConsent() {
   const link = (hash, text) => h("a", { href: `${location.pathname}#${hash}`, target: "_blank", rel: "noopener" }, text);
   return h("p", { class: "muted small plans-legal" }, ...(lang === "ru"
-    ? ["Оформляя подписку, вы принимаете ", link("offer", "договор-оферту"), ", соглашаетесь на автоматическое продление раз в 30 дней и ", link("refund", "условия возврата"), "."]
-    : ["By subscribing you accept the ", link("offer", "public offer"), ", agree to automatic renewal every 30 days and the ", link("refund", "refund policy"), "."]));
+    ? ["Оформляя подписку, вы принимаете ", link("offer", "договор-оферту"), ", соглашаетесь на автоматическое продление (раз в 30 дней или раз в год — по выбранному периоду) и ", link("refund", "условия возврата"), "."]
+    : ["By subscribing you accept the ", link("offer", "public offer"), ", agree to automatic renewal (every 30 days or every year, as chosen) and the ", link("refund", "refund policy"), "."]));
 }
