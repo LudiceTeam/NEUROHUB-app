@@ -70,7 +70,7 @@ export function renderSharedChat(root, linkId, { onExit }) {
   const thread = h("div", { class: "thread shared-thread" }, sharedSkeleton());
   const page = h("div", { class: "shared-page" },
     h("header", { class: "shared-head" },
-      h("div", { class: "brand small" }, h("img", { src: "logo.png", alt: "", width: "28", height: "28" }), h("span", {}, "Veora")),
+      h("div", { class: "brand small" }, h("img", { src: "logo.svg", alt: "", width: "28", height: "28" }), h("span", {}, "Veora")),
       h("span", { class: "shared-badge" }, "Read only"),
       h("span", { class: "grow" }),
       h("button", { class: "btn", type: "button", onclick: onExit }, "Open my chats")),
@@ -88,7 +88,7 @@ export function renderSharedChat(root, linkId, { onExit }) {
 
   function notice(title, text) {
     thread.replaceChildren(h("div", { class: "welcome shared-notice" },
-      h("div", { class: "welcome-logo" }, h("img", { src: "logo.png", alt: "", width: "64", height: "64" })),
+      h("div", { class: "welcome-logo" }, h("img", { src: "logo.svg", alt: "", width: "64", height: "64" })),
       h("h1", {}, title),
       h("p", { class: "muted" }, text),
       h("button", { class: "btn primary", type: "button", onclick: onExit }, "Go to Veora")));
@@ -130,7 +130,7 @@ function renderShared(m) {
       text && h("div", { class: "bubble" }, text));
   }
   return h("div", { class: "msg assistant" },
-    h("div", { class: "avatar" }, h("img", { src: "logo.png", alt: "" })),
+    h("div", { class: "avatar" }, h("img", { src: "logo.svg", alt: "" })),
     h("div", { class: "msg-body" },
       m.model && h("div", { class: "msg-model" }, modelLabel(m.model)),
       m.text && markdown(m.text),

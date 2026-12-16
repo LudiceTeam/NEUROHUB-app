@@ -42,7 +42,7 @@ export function renderLogin(root, onSuccess, { mode = "login", onBack } = {}) {
 
 
     card.replaceChildren(
-      h("div", { class: "brand" }, h("img", { src: "logo.png", alt: "", width: "56", height: "56" }), h("span", {}, "Veora")),
+      h("div", { class: "brand" }, h("img", { src: "logo.svg", alt: "", width: "56", height: "56" }), h("span", {}, "Veora")),
       h("h1", {}, signup ? "Create your account" : "Welcome back"),
       h("p", { class: "muted" }, signup
         ? "Get 25 free credits every day with fast models — upgrade anytime for all 30+ models from OpenAI, Anthropic, Google and more."
@@ -82,7 +82,7 @@ export function renderLogin(root, onSuccess, { mode = "login", onBack } = {}) {
     });
 
     card.replaceChildren(
-      h("div", { class: "brand" }, h("img", { src: "logo.png", alt: "", width: "56", height: "56" }), h("span", {}, "Veora")),
+      h("div", { class: "brand" }, h("img", { src: "logo.svg", alt: "", width: "56", height: "56" }), h("span", {}, "Veora")),
       h("h1", {}, "Check your email"),
       h("p", { class: "muted" }, "We sent a 6-digit code to ", h("strong", {}, email), "."),
       h("form", { class: "stack", onsubmit: (e) => { e.preventDefault(); verify(); } },

@@ -216,7 +216,7 @@ export function renderLegal(root, id, { onBack }) {
   const page = h("div", { class: "legal-page" },
     h("header", { class: "legal-head" },
       h("button", { class: "icon-btn", type: "button", "aria-label": "Back", onclick: onBack }, icon("back")),
-      h("div", { class: "brand small" }, h("img", { src: "logo.png", alt: "", width: "26", height: "26" }), h("span", {}, "Veora")),
+      h("div", { class: "brand small" }, h("img", { src: "logo.svg", alt: "", width: "26", height: "26" }), h("span", {}, "Veora")),
       h("nav", { class: "legal-tabs", "aria-label": "Documents" },
         Object.entries(LEGAL_DOCS).map(([key, d]) => h("a", { href: `#${key}`, class: key === id ? "active" : "", "aria-current": key === id ? "page" : null }, d.title)))),
     h("main", { class: "legal-main" }, article));

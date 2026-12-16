@@ -17,7 +17,7 @@ export function renderBanned(root, info, { onLogout }) {
   const date = until.toLocaleDateString(lang === "ru" ? "ru-RU" : "en-US", { day: "numeric", month: "long", year: "numeric" });
 
   const card = h("div", { class: "auth-card ban-card" },
-    h("div", { class: "brand" }, h("img", { src: "logo.png", alt: "", width: "56", height: "56" }), h("span", {}, "Veora")),
+    h("div", { class: "brand" }, h("img", { src: "logo.svg", alt: "", width: "56", height: "56" }), h("span", {}, "Veora")),
     h("div", { class: "ban-badge" }, icon("lock")),
     h("h1", {}, "Account restricted"),
     h("p", { class: "muted" }, "Your account has been temporarily restricted for breaking the terms of use. "

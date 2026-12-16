@@ -158,7 +158,7 @@ export function renderApp(root, logout) {
   const profileBtn = h("button", { class: "profile-btn", type: "button", onclick: () => openProfile(state, { logout, onChange: loadProfile }) });
   const sidebar = h("aside", { class: "sidebar" },
     h("div", { class: "sidebar-top" },
-      h("div", { class: "brand small" }, h("img", { src: "logo.png", alt: "", width: "28", height: "28" }), h("span", {}, "Veora")),
+      h("div", { class: "brand small" }, h("img", { src: "logo.svg", alt: "", width: "28", height: "28" }), h("span", {}, "Veora")),
       h("button", { class: "icon-btn only-desktop", type: "button", "aria-label": "Close sidebar", title: "Close sidebar (⌘⇧S)", onclick: () => sidebarCtl.collapse() }, icon("sidebar")),
       h("button", { class: "icon-btn only-mobile", type: "button", "aria-label": "Close menu", onclick: () => toggleSidebar(false) }, icon("close"))),
     newBtn,
@@ -430,7 +430,7 @@ export function renderApp(root, logout) {
   // Shown only if the first load takes longer than a moment, so fast loads don't flash.
   const splash = h("div", { class: "boot-splash", hidden: true, role: "status", "aria-live": "polite" },
     h("div", { class: "boot-inner" },
-      h("img", { class: "boot-logo", src: "logo.png", alt: "", width: "72", height: "72" }),
+      h("img", { class: "boot-logo", src: "logo.svg", alt: "", width: "72", height: "72" }),
       h("p", {}, "Loading your chats…"),
       h("div", { class: "boot-bar" })));
   // Splash after 300 ms of loading; after 2.5 s it gives way to the skeletons below it.
@@ -732,7 +732,7 @@ export function renderApp(root, logout) {
     if (!state.messages.length) {
       const name = state.profile?.Name ? `, ${state.profile.Name}` : "";
       thread.replaceChildren(h("div", { class: "welcome" },
-        h("div", { class: "welcome-logo" }, h("img", { src: "logo.png", alt: "", width: "64", height: "64" })),
+        h("div", { class: "welcome-logo" }, h("img", { src: "logo.svg", alt: "", width: "64", height: "64" })),
         activeGpt()
           ? h("h1", { class: "gpt-name" }, activeGpt().gpt_name)
           : h("h1", {}, `How can I help${name}?`),
@@ -779,7 +779,7 @@ export function renderApp(root, logout) {
     if (m.videoTask || m.videoPending) body.push(videoGeneratingCard(m));
     if (m.studioHint) body.push(studioHintCard(m));
     const el = h("div", { class: `msg assistant${m.fresh ? " enter" : ""}${m.arrived ? " arrive" : ""}${m.streaming ? " streaming" : ""}` },
-      h("div", { class: "avatar" }, h("img", { src: "logo.png", alt: "" })),
+      h("div", { class: "avatar" }, h("img", { src: "logo.svg", alt: "" })),
       h("div", { class: "msg-body" },
         m.model && h("div", { class: "msg-model" }, modelLabel(m.model)),
         body,

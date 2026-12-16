@@ -71,7 +71,7 @@ export function renderLanding(root, { onLogin, onSignup }) {
   page.className = "landing";
   page.innerHTML = `
     <header class="l-nav">
-      <a class="l-brand" href="#top"><img src="logo.png" alt="" width="28" height="28"><span>Veora</span></a>
+      <a class="l-brand" href="#top"><img src="logo.svg" alt="" width="28" height="28"><span>Veora</span></a>
       <nav class="l-links" aria-label="Sections">
         <a href="#features">Features</a><a href="#models">Models</a><a href="#plans">Plans</a><a href="#faq">FAQ</a>
       </nav>
@@ -88,7 +88,7 @@ export function renderLanding(root, { onLogin, onSignup }) {
           <div class="l-orbit">
             ${LABS.slice(0, 8).map(([logo], i) => `<span style="--i:${i}"><span class="l-orbit-icon">${mark(logo)}</span></span>`).join("")}
           </div>
-          <div class="l-emblem-core"><img src="logo.png" alt="" width="64" height="64"></div>
+          <div class="l-emblem-core"><img src="logo.svg" alt="" width="64" height="64"></div>
         </div>
         <div class="l-promo-slot"></div>
         <span class="l-eyebrow"><b>New</b>${modelCount} models · images · video · voice</span>
@@ -259,7 +259,7 @@ export function renderLanding(root, { onLogin, onSignup }) {
     </section>
 
     <footer class="l-footer">
-      <div class="l-brand"><img src="logo.png" alt="" width="24" height="24"><span>Veora</span></div>
+      <div class="l-brand"><img src="logo.svg" alt="" width="24" height="24"><span>Veora</span></div>
       <nav aria-label="Footer"><a href="#features">Features</a><a href="#models">Models</a><a href="#plans">Plans</a><a href="#faq">FAQ</a><a href="#requisites">Seller details</a><a href="#offer">Public offer</a><a href="#privacy">Privacy policy</a><a href="#refund">Refund policy</a><a href="mailto:${CONTACT_EMAIL}">Contact us</a></nav>
       <span>© ${new Date().getFullYear()} Veora</span>
     </footer>`;
