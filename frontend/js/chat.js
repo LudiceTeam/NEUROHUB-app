@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { createModelPicker, modelLabel, VOICE_MODELS, IMAGE_MODELS, VIDEO_MODELS, MUSIC_MODELS } from "./model-picker.js";
+import { createModelPicker, gptSwitch, modelLabel, VOICE_MODELS, IMAGE_MODELS, VIDEO_MODELS, MUSIC_MODELS } from "./model-picker.js";
 import { FREE_MODELS, PREMIUM_MODELS, WEB_SEARCH_PLANS, webSearchModel, MODEL_GROUPS, NON_CHAT_GROUPS } from "./config.js";
 // Chat models that still exist: a model saved in the browser may have been retired since.
 const CHAT_MODELS = new Set(MODEL_GROUPS.filter(([g]) => !NON_CHAT_GROUPS.has(g)).flatMap(([, ids]) => ids));
@@ -29,6 +29,7 @@ import { offerInstall } from "./pwa.js";
 import { createVoiceInput } from "./voice-input.js";
 import { gptEditor, gptAvatar } from "./gpts.js";
 import { createBattle } from "./battle.js";
+import { saveButton } from "./save.js";
 
 // Photos per message by plan (mirrors "photos" in SUBSCRIPTIONS / FREE_PLAN).
 const PLAN_PHOTOS = { Starter: 3, Basic: 5, Plus: 5, Premium: 5, Max: 5, Elite: 5 };
@@ -195,7 +196,7 @@ export function renderApp(root, logout) {
     },
     // Custom GPTs live at the top of the model menu.
     gpt: {
-      onSelect: (g) => selectGpt(g),
+      onToggle: (g, on) => (on ? selectGpt(g) : turnOffGpt()),
       onCreate: () => createGpt(),
       onEdit: (g) => editGpt(g),
       onDelete: (g) => removeGpt(g),
@@ -380,6 +381,7 @@ export function renderApp(root, logout) {
       attachBtn, webBtn, textarea, fileInput, sendBtn),
   );
   const quota = h("div", { class: "quota" });
+  const gptBar = h("div", { class: "gpt-bar", hidden: true });
 
   // Dictation: the transcript is inserted at the cursor so it can be edited before sending.
   const voiceInput = createVoiceInput({
@@ -449,7 +451,7 @@ export function renderApp(root, logout) {
       await openChat(chatId);
     },
   });
-  const chatView = h("div", { class: "chat-view" }, scroller, h("div", { class: "composer-wrap" }, composer, quota));
+  const chatView = h("div", { class: "chat-view" }, scroller, h("div", { class: "composer-wrap" }, gptBar, composer, quota));
   const main = h("main", { class: "main" }, header, modeBar, chatView, studio.el, videoStudio.el, musicStudio.el, photoStudio.el, battle.el);
   function openBattle() {
     toggleSidebar(false);
@@ -676,6 +678,7 @@ export function renderApp(root, logout) {
 
   function renderGptState() {
     picker.setGpts(state.gpts, state.activeGpt);
+    renderGptBar();
     updateMode();
     if (!state.messages.length) renderThread();
   }
@@ -694,9 +697,35 @@ export function renderApp(root, logout) {
     try {
       await api.selectGpt(g.gpt_id);
       state.activeGpt = g.gpt_id;
-      toast(`${g.gpt_name} is on`, "info");
     } catch (e) { toast(errorText(e)); }
     renderGptState();
+  }
+
+  async function turnOffGpt() {
+    if (!state.activeGpt) return;
+    try {
+      await api.unselectGpt();
+      state.activeGpt = null;
+    } catch (e) { toast(errorText(e)); }
+    renderGptState();
+  }
+
+  // Above the message box while a custom GPT is on: whose instructions apply, which model answers,
+  // and a switch to turn it off.
+  function renderGptBar() {
+    const g = activeGpt();
+    gptBar.hidden = !g || modeOf(state.model) !== "chat";
+    if (!g) { gptBar.replaceChildren(); return; }
+    gptBar.replaceChildren(
+      gptAvatar(g, "sm"),
+      h("span", { class: "gpt-bar-text" },
+        h("strong", {}, g.gpt_name),
+        h("small", {}, h("span", {}, "Custom GPT on"), h("span", { "aria-hidden": "true" }, " · "), h("span", { class: "gpt-bar-model" }, modelLabel(state.model)))),
+      h("button", { class: "icon-btn tiny", type: "button", title: "Edit GPT", "aria-label": "Edit GPT", onclick: () => editGpt(g) }, icon("edit")),
+      h("button", { class: "gpt-bar-toggle", type: "button", title: "Turn off", "aria-label": `Turn off ${g.gpt_name}`, onclick: () => {
+        gptBar.querySelector(".gpt-switch")?.classList.remove("on");
+        turnOffGpt();
+      } }, gptSwitch(true)));
   }
 
   async function createGpt() {
@@ -706,7 +735,7 @@ export function renderApp(root, logout) {
       const res = await api.createGpt(data.name, data.prompt);
       if (res?.custom_gpt_id) await api.selectGpt(res.custom_gpt_id);
       await loadGpts();
-      toast(`${data.name} is on`, "ok");
+      toast(`${data.name} is ready and switched on`, "ok");
     } catch (e) { toast(errorText(e)); }
   }
 
@@ -807,9 +836,13 @@ export function renderApp(root, logout) {
       h("span", { class: "typing", "aria-hidden": "true" }, h("span"), h("span"), h("span"))));
     if (m.error) body.push(h("p", { class: "msg-error" }, m.error));
     if (m.text) body.push(markdown(m.showTranslated && m.translation ? m.translation.text : m.text));
-    if (m.image) body.push(h("a", { href: m.image, target: "_blank", rel: "noopener", class: "gen-image" }, fadeImg(m.image, "Generated image")));
+    if (m.image) body.push(h("div", { class: "media-wrap" },
+      h("a", { href: m.image, target: "_blank", rel: "noopener", class: "gen-image" }, fadeImg(m.image, "Generated image")),
+      saveButton(m.image, { className: "media-save", kind: "image" })));
     if (m.audio) body.push(h("div", { class: "gen-audio" }, audioCard(m.audio, { label: voiceLabel(m.model) })));
-    if (m.video) body.push(h("video", { src: m.video, controls: true, playsinline: true, class: "gen-video" }));
+    if (m.video) body.push(h("div", { class: "media-wrap" },
+      h("video", { src: m.video, controls: true, playsinline: true, class: "gen-video" }),
+      saveButton(m.video, { className: "media-save", kind: "video" })));
     if (m.videoTask || m.videoPending) body.push(videoGeneratingCard(m));
     if (m.studioHint) body.push(studioHintCard(m));
     const el = h("div", { class: `msg assistant${m.fresh ? " enter" : ""}${m.arrived ? " arrive" : ""}${m.streaming ? " streaming" : ""}` },
@@ -981,6 +1014,7 @@ export function renderApp(root, logout) {
   let listMode = null;   // the mode the sidebar list was drawn for
   function updateMode() {
     renderWebBtn();
+    renderGptBar();
     renderModes();
     const mode = modeOf(state.model);
     main.classList.remove("bar-hidden");   // a studio always shows the modes
@@ -1163,12 +1197,7 @@ export function renderApp(root, logout) {
     const seq = ++modelSeq;
     const run = modelQueue.then(async () => {
       if (seq !== modelSeq) return false;   // a newer choice came in while waiting: skip this one
-      // Picking a regular model turns the custom GPT off.
-      if (state.activeGpt) {
-        await api.unselectGpt();
-        state.activeGpt = null;
-        renderGptState();
-      }
+      // A custom GPT that is on stays on: it now answers with the newly picked model.
       await api.changeModel(id);
       confirmedModel = id;
       return true;

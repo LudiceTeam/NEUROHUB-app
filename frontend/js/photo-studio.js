@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { saveButton } from "./save.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
 import { lang } from "./i18n.js";
 import { mark, foldModels } from "./model-picker.js";
@@ -253,7 +254,7 @@ export function createPhotoStudio({ onSelectModel, onChange = () => {}, getProfi
           onclick: () => { const all = allImages(); openLightbox(all, all.findIndex((x) => x.src === url)); } }),
         h("div", { class: "ps-tile-actions" },
           h("button", { class: "gal-action", type: "button", title: "Use as reference", "aria-label": "Use as reference", onclick: () => useAsReference(url) }, icon("edit")),
-          h("a", { class: "gal-action", href: url, target: "_blank", rel: "noopener", download: "", title: "Download", "aria-label": "Download" }, icon("download")))));
+          saveButton(url, { className: "gal-action", kind: "image" }))));
     } else if (working) {
       tiles = Array.from({ length: j.count || 1 }, (_, i) => h("div", { class: "ps-tile working", style: `aspect-ratio:${w}/${hh}` },
         i === 0 && h("div", { class: "ps-working" }, h("span", { class: "spinner" }),

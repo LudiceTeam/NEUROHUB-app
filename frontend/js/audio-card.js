@@ -1,4 +1,5 @@
 import { h, icon } from "./dom.js";
+import { saveButton } from "./save.js";
 
 const BARS = 48;
 const SPEEDS = [1, 1.5, 2];
@@ -78,7 +79,7 @@ export function audioCard(url, { label = "" } = {}) {
   const wave = h("div", { class: "ac-wave", role: "slider", tabindex: "0", "aria-label": "Seek", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" }, bars);
   const time = h("span", { class: "ac-time" }, "0:00");
   const speedBtn = h("button", { class: "ac-speed", type: "button", "aria-label": "Playback speed" }, "1×");
-  const download = h("a", { class: "ac-icon", href: url, download: "", target: "_blank", rel: "noopener", "aria-label": "Download", title: "Download" }, icon("download"));
+  const download = saveButton(url, { className: "ac-icon", kind: "audio" });
 
   const card = h("div", { class: "audio-card" },
     playBtn,

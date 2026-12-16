@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { saveButton } from "./save.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
 import { mark, foldModels } from "./model-picker.js";
 import { openOffer } from "./billing.js";
@@ -210,7 +211,7 @@ export function createMusicStudio({ onSelectModel, onChange = () => {}, getProfi
         h("div", { class: "vs-actions" }, ...[
           t.lyrics && h("button", { class: `icon-btn tiny${showLyrics ? " active" : ""}`, type: "button", title: showLyrics ? "Hide lyrics" : "Show lyrics", "aria-label": showLyrics ? "Hide lyrics" : "Show lyrics",
             onclick: () => { showLyrics ? st.openLyrics.delete(t.id) : st.openLyrics.add(t.id); renderList(); } }, icon("edit")),
-          t.url && h("a", { class: "icon-btn tiny", href: t.url, target: "_blank", rel: "noopener", download: "", title: "Download", "aria-label": "Download" }, icon("download")),
+          t.url && saveButton(t.url, { className: "icon-btn tiny", kind: "audio", name: `veora-song-${String(t.id).slice(0, 8)}` }),
           h("button", { class: "icon-btn tiny", type: "button", title: "Use this prompt", "aria-label": "Use this prompt", onclick: () => reuse(t) }, icon("plus")),
           !working && h("button", { class: "icon-btn tiny danger-hover", type: "button", title: "Delete", "aria-label": "Delete track", onclick: () => remove(t) }, icon("trash")),
         ].filter(Boolean))),

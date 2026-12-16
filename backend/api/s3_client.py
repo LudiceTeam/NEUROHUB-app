@@ -2,7 +2,7 @@ from aiobotocore.session import get_session
 from botocore.config import Config
 from botocore.session import get_session as get_sync_session
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 import threading
 import time
 import magic
@@ -88,6 +88,16 @@ class S3Client():
                         self._cache.pop(k, None)
                 self._cache[key] = (url, now)
         return url
+
+    def sign_download(self, key:str, filename:str, expires:int = 15 * 60) -> str:
+        """A link that makes the browser save the file under `filename` instead of opening it."""
+        ascii_name = "".join(c if c.isascii() and (c.isalnum() or c in "._-") else "_" for c in filename) or "file"
+        return self._signer.generate_presigned_url(
+            "get_object",
+            Params = {"Bucket": self.bucket_name, "Key": key,
+                      "ResponseContentDisposition": f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(filename)}'},
+            ExpiresIn = expires,
+        )
 
     def sign_external(self, value:str | None) -> str | None:
         """Short-lived link for a third-party service that has to fetch the file."""

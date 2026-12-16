@@ -1813,6 +1813,74 @@ async def process_video_task(task_id:str, prompt:str | List, model:str, message_
         return ""
 
 
+# --- SAVING FILES: "Download" saves straight to the device under a readable name ---
+
+DOWNLOAD_NAME = re.compile(r"[^\w.\- ]+", re.UNICODE)
+MAX_PROXY_BYTES = 400 * 1024 * 1024
+
+
+class FileDownload(BaseModel):
+    url:str
+    name:Optional[str] = None
+
+
+async def readable_file(url:str) -> str:
+    """The storage key of a link the user already holds. Only a working link counts (it is tried with a
+    one-byte read), so nobody gets a file they couldn't already open."""
+    key = AWS_CLIENT.key_of(url) if "://" in (url or "") else None
+    if not key:
+        raise HTTPException(status_code = status.HTTP_400_BAD_REQUEST, detail = "Unknown file")
+    try:
+        async with aiohttp.ClientSession(timeout = aiohttp.ClientTimeout(total = 15)) as session:
+            async with session.get(url, headers = {"Range": "bytes=0-0"}) as response:
+                ok = response.status in (200, 206)
+    except Exception:
+        ok = False
+    if not ok:
+        raise HTTPException(status_code = status.HTTP_404_NOT_FOUND, detail = "The link has expired. Reload the page and try again.")
+    return key
+
+
+def download_name(key:str, name:str | None) -> str:
+    ext = key.rsplit(".", 1)[-1].lower() if "." in key else "bin"
+    base = DOWNLOAD_NAME.sub("", (name or "").rsplit(".", 1)[0]).strip(" .")[:80] or f"veora-{datetime.now():%Y-%m-%d-%H%M%S}"
+    return f"{base}.{ext}"
+
+
+@app.post("/files/download")
+@limiter.limit("60/minute")
+async def file_download_handler(request:Request, req:FileDownload, user_data:dict = Depends(get_current_user)):
+    """A short-lived link with Content-Disposition: attachment, so a plain navigation saves the file."""
+    key = await readable_file(req.url)
+    return {"url": AWS_CLIENT.sign_download(key, download_name(key, req.name))}
+
+
+@app.get("/files/blob")
+@limiter.limit("30/minute")
+async def file_blob_handler(request:Request, url:str, user_data:dict = Depends(get_current_user)):
+    """The file's bytes through the API, for the phone share sheet when the storage refuses the browser (CORS)."""
+    await readable_file(url)
+    session = aiohttp.ClientSession(timeout = aiohttp.ClientTimeout(total = 300))
+    response = await session.get(url)
+    if response.status != 200 or (response.content_length or 0) > MAX_PROXY_BYTES:
+        response.release()
+        await session.close()
+        raise HTTPException(status_code = status.HTTP_404_NOT_FOUND, detail = "File not found")
+
+    async def body():
+        try:
+            async for chunk in response.content.iter_chunked(256 * 1024):
+                yield chunk
+        finally:
+            response.release()
+            await session.close()
+
+    headers = {"Cache-Control": "private, max-age=600"}
+    if response.content_length:
+        headers["Content-Length"] = str(response.content_length)
+    return StreamingResponse(body(), media_type = response.headers.get("Content-Type", "application/octet-stream"), headers = headers)
+
+
 # --- «КЛИП ЗА МИНУТУ»: a song and video shots cut to its beat ---
 
 def clip_costs() -> tuple[int, int, int]:

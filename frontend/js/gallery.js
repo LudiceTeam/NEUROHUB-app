@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { saveButton, shareMedia } from "./save.js";
 import { h, icon, toast, errorText } from "./dom.js";
 import { openLightbox } from "./lightbox.js";
 import { openVideoViewer } from "./video-viewer.js";
@@ -7,25 +8,6 @@ import { modelLabel } from "./model-picker.js";
 
 const PAGE = 200;   // backend caps /galery at 200 per request
 const FILTERS = [["all", "All"], ["image", "Images"], ["video", "Videos"], ["audio", "Audio"]];
-
-// Sends the file itself (not a link that expires) to TikTok, Telegram, WhatsApp… through the phone's
-// share sheet. Without file sharing (most desktops) it falls back to downloading.
-const EXT = { image: "png", video: "mp4", audio: "mp3" };
-async function shareFile(x) {
-  try {
-    const blob = await (await fetch(x.url)).blob();
-    const file = new File([blob], `veora-${Date.now()}.${EXT[x.kind] || "bin"}`, { type: blob.type });
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], text: "Made with Veora — web.nexi.center" });
-      return;
-    }
-  } catch (e) {
-    if (e?.name === "AbortError") return;   // the user closed the share sheet
-  }
-  const a = h("a", { href: x.url, download: "", target: "_blank", rel: "noopener" });
-  a.click();
-  toast("Downloaded — now post it anywhere.", "info");
-}
 
 const kindOf = (url) => (/\.mp4(\?|$)/i.test(url) ? "video" : /\.(mp3|wav|ogg|m4a|flac)(\?|$)/i.test(url) ? "audio" : "image");
 
@@ -86,10 +68,9 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
 
   function tile(x, images, videos) {
     const actions = h("div", { class: "gal-actions" },
-      h("a", { class: "gal-action", href: x.url, target: "_blank", rel: "noopener", download: "", "aria-label": "Download", title: "Download",
-        onclick: (e) => e.stopPropagation() }, icon("download")),
+      saveButton(x.url, { className: "gal-action", kind: x.kind }),
       navigator.share && h("button", { class: "gal-action", type: "button", "aria-label": "Share", title: "Share",
-        onclick: (e) => { e.stopPropagation(); shareFile(x); } }, icon("share")),
+        onclick: (e) => { e.stopPropagation(); shareMedia(x.url, { kind: x.kind, button: e.currentTarget }); } }, icon("share")),
       x.chat_id && h("button", { class: "gal-action", type: "button", "aria-label": "Open chat", title: "Open chat",
         onclick: (e) => { e.stopPropagation(); close(); onOpenChat(x.chat_id); } }, icon("external")));
     const caption = h("div", { class: "gal-caption" },
@@ -126,7 +107,7 @@ export function openGallery({ onOpenChat = () => {} } = {}) {
       meta: [v.studio ? "Video studio" : modelLabel(v.model || "")],
       actions: [
         v.chat_id && { label: "Open chat", icon: "chat", onClick: (closeViewer) => { closeViewer(); close(); onOpenChat(v.chat_id); } },
-        navigator.share && { label: "Share", icon: "share", onClick: () => shareFile(v) },
+        navigator.share && { label: "Share", icon: "share", onClick: () => shareMedia(v.url, { kind: "video" }) },
       ].filter(Boolean),
     })), Math.max(0, videos.indexOf(x)));
   }

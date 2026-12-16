@@ -169,7 +169,7 @@ const RU = {
   "Search models": "Поиск моделей", "Recommended": "Рекомендуем", "No models found": "Модели не найдены",
   "Picks the best model for each request": "Подбирает лучшую модель для каждого запроса",
   "Reads your text aloud": "Озвучивает ваш текст", "8-second clips with sound · uses video credits": "Ролики 8 секунд со звуком · тратит видео-кредиты",
-  "Battle": "Баттл", "Clip in a minute": "Клип за минуту", "Song, scenes and the cut take 3–6 minutes": "Песня, сцены и монтаж — 3–6 минут", "The credits for the clip were refunded.": "Кредиты за клип вернулись.", "Premium": "Премиум", "Image": "Картинки", "Video": "Видео", "Reasoning": "Рассуждения", "Other": "Другие",
+  "Battle": "Баттл", "Custom GPT on": "Кастомный GPT включён", "Switch one on: its instructions work with any model": "Включите один — его инструкции работают с любой моделью", "Clip in a minute": "Клип за минуту", "Song, scenes and the cut take 3–6 minutes": "Песня, сцены и монтаж — 3–6 минут", "The credits for the clip were refunded.": "Кредиты за клип вернулись.", "Premium": "Премиум", "Image": "Картинки", "Video": "Видео", "Reasoning": "Рассуждения", "Other": "Другие",
 
   // ---------- profile / appearance / billing ----------
   "Account": "Аккаунт", "Plan": "Тариф", "Credits today": "Кредиты сегодня", "Pro requests / month": "Pro-запросов в месяц",
@@ -468,6 +468,7 @@ const PATTERNS = [
   [/^(.+): this file type isn't supported$/, (m) => `${m[1]}: такой тип файла не поддерживается`],
   [/^Remove (.+)$/, (m) => `Удалить ${m[1]}`],
   [/^(.+) is on$/, (m) => `${m[1]} включён`],
+  [/^(.+) is ready and switched on$/, (m) => `${m[1]} создан и включён`],
   [/^Message (.+)…$/, (m) => `Сообщение для ${m[1]}…`],
   [/^“(.+)” will be deleted\. Your chats stay\.$/, (m) => `«${m[1]}» будет удалён. Ваши чаты останутся.`],
 ];

@@ -107,6 +107,12 @@ function info(id) {
   return [modelLabel(id), "", id];
 }
 
+/** The on/off switch of a custom GPT (a span: it lives inside clickable rows and buttons). */
+export function gptSwitch(on, name = "") {
+  return h("span", { class: `gpt-switch${on ? " on" : ""}`, role: "switch", "aria-checked": String(on), "aria-label": name ? `${name}: ${on ? "on" : "off"}` : "" },
+    h("span", { class: "gpt-switch-knob" }));
+}
+
 /** Short display name with the version, e.g. "GPT Astra 6.3". */
 export function modelTitle(id) {
   const [name, version] = info(id);
@@ -234,26 +240,28 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
   const el = h("div", { class: "model-picker" }, trigger, scrim, panel);
 
   function renderTrigger() {
+    // The trigger always names the model that answers; a GPT that is on shows as a small badge on it.
     const g = activeGptObj();
-    if (g) {
-      triggerMark.replaceChildren(gptAvatar(g, "sm"));
-      label.textContent = g.gpt_name;
-      trigger.title = `${g.gpt_name} · ${modelLabel(current)}`;
-      return;
-    }
-    triggerMark.replaceChildren(mark(current, "sm"));
+    triggerMark.replaceChildren(...[mark(current, "sm"), g && gptAvatar(g, "badge")].filter(Boolean));
     label.textContent = modelLabel(current);
-    trigger.title = current === "auto" ? "Auto" : current;
+    trigger.title = g ? `${modelLabel(current)} + ${g.gpt_name}` : current === "auto" ? "Auto" : current;
   }
 
   // ---- custom GPTs ----
+  // Each GPT has a switch; at most one is on. It adds its instructions to whichever model is picked.
   function gptOption(g) {
     const selected = g.gpt_id === activeGpt;
     const preview = (g.gpt_promt || "").replace(/\s+/g, " ").slice(0, 80);
+    const toggle = () => {
+      activeGpt = selected ? null : g.gpt_id;   // flip at once; the app confirms with setGpts
+      renderTrigger();
+      renderList();
+      gpt.onToggle?.(g, !selected);
+    };
     const row = h("div", {
       class: `model-option gpt-option${selected ? " selected" : ""}`, role: "option", tabindex: "-1",
       "aria-selected": String(selected), "data-gpt": g.gpt_id,
-      onclick: () => { close(); gpt.onSelect?.(g); },
+      onclick: toggle,
       onmousemove: () => setActive(items.indexOf(row)),
     },
       gptAvatar(g, "pick"),
@@ -265,7 +273,7 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
           onclick: (e) => { e.stopPropagation(); close(); gpt.onEdit?.(g); } }, icon("edit")),
         h("button", { class: "icon-btn tiny danger-hover", type: "button", "aria-label": "Delete GPT", title: "Delete",
           onclick: (e) => { e.stopPropagation(); close(); gpt.onDelete?.(g); } }, icon("trash"))),
-      h("span", { class: "model-check", "aria-hidden": "true" }, selected && icon("check")));
+      gptSwitch(selected, g.gpt_name));
     return row;
   }
 
@@ -275,6 +283,7 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
     if (q && !matches.length) return null;
     return h("div", { class: "model-group gpt-group", role: "group", "aria-label": "My GPTs" },
       h("div", { class: "model-group-title" }, "My GPTs"),
+      gpts.length > 0 && h("p", { class: "gpt-group-hint" }, "Switch one on: its instructions work with any model"),
       matches.map(gptOption),
       h("button", { class: "gpt-create", type: "button", onclick: () => { close(); gpt.onCreate?.(); } },
         h("span", { class: "gpt-create-icon", "aria-hidden": "true" }, icon("plus")),
@@ -285,7 +294,7 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
 
   // One row of the menu: icon · name and what it's for · version · cost | access · purpose.
   function option(id) {
-    const selected = id === current && !activeGpt;
+    const selected = id === current;
     const locked = isLocked(id);
     const [name, version, desc] = info(id);
     const [price, priceTitle] = cost(id);
@@ -331,7 +340,7 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
         onclick: () => { kindFilter = "all"; companyFilter = null; priceFilter = null; renderFilters(); renderList(); } }, "Reset filters"))]));
     items = [...list.querySelectorAll(".model-option")];
     items.forEach((b, i) => b.style.setProperty("--i", String(Math.min(i, 14))));
-    setActive(Math.max(0, items.findIndex((b) => (activeGpt ? b.dataset.gpt === activeGpt : b.dataset.id === current))), false);
+    setActive(Math.max(0, items.findIndex((b) => b.dataset.id === current)), false);
   }
 
   function setActive(i, scroll = true) {
@@ -384,8 +393,7 @@ export function createModelPicker({ value = "auto", onSelect, isLocked = () => f
   async function choose(id) {
     close();
     if (isLocked(id)) { onLocked(id); return; }
-    // Picking the current model while a GPT is on still matters: it turns the GPT off.
-    if (id === current && !activeGpt) return;
+    if (id === current) return;
     const prev = current;
     current = id;
     renderTrigger();

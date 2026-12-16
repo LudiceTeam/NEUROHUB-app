@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { saveButton } from "./save.js";
 import { h, icon, toast, errorText, confirmModal } from "./dom.js";
 import { openVideoViewer } from "./video-viewer.js";
 import { mark, foldModels } from "./model-picker.js";
@@ -54,7 +55,6 @@ function svg(d, cls = "icon") {
 const ICON = {
   film: () => svg(["M4 5h16v14H4z", "M8 5v14", "M16 5v14", "M4 9h4", "M4 15h4", "M16 9h4", "M16 15h4"]),
   image: () => svg(["M4 5h16v14H4z", "M4 16l5-5 4 4 3-3 4 4", "M15 9h.01"]),
-  download: () => svg(["M12 4v11", "M7 10.5l5 5 5-5", "M5 20h14"]),
   reuse: () => svg(["M4 12a8 8 0 0 1 14-5.3", "M18 3v4h-4", "M20 12a8 8 0 0 1-14 5.3", "M6 21v-4h4"]),
   trash: () => svg(["M5 7h14", "M9 7V4h6v3", "M7 7l1 13h8l1-13"]),
   close: () => svg(["M6 6l12 12", "M18 6L6 18"]),
@@ -528,7 +528,7 @@ export function createVideoStudio({ onSelectModel, onChange = () => {}, getProfi
           v.audio && h("span", { class: "vs-meta-icon", title: "With sound" }, icon("music")),
         ].filter(Boolean)),
         h("div", { class: "vs-actions" }, ...[
-          v.status === "completed" && v.url && h("a", { class: "icon-btn tiny", href: v.url, target: "_blank", rel: "noopener", download: "", "aria-label": "Download", title: "Download" }, ICON.download()),
+          v.status === "completed" && v.url && saveButton(v.url, { className: "icon-btn tiny", kind: "video", name: v.model === CLIP_MODEL ? `veora-clip-${String(v.id).slice(0, 8)}` : undefined }),
           h("button", { class: "icon-btn tiny", type: "button", "aria-label": "Use these settings", title: "Use these settings", onclick: () => reuse(v) }, ICON.reuse()),
           !working && h("button", { class: "icon-btn tiny danger-hover", type: "button", "aria-label": "Delete video", title: "Delete", onclick: () => remove(v) }, ICON.trash()),
         ].filter(Boolean))));

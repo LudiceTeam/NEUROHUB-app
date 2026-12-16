@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { saveButton } from "./save.js";
 import { MODEL_GROUPS } from "./config.js";
 import { h, icon, toast, errorText, promptModal, confirmModal } from "./dom.js";
 import { cloneVoiceModal } from "./voice-clone.js";
@@ -72,7 +73,6 @@ const ICON = {
   pause: () => svg(["M7 5h3.5v14H7z", "M13.5 5H17v14h-3.5z"], { fill: true }),
   back: () => svg(["M4 12a8 8 0 1 0 2.4-5.7", "M4 4v4.5h4.5"]),
   fwd: () => svg(["M20 12a8 8 0 1 1-2.4-5.7", "M20 4v4.5h-4.5"]),
-  download: () => svg(["M12 4v11", "M7 10.5l5 5 5-5", "M5 20h14"]),
   chevron: () => svg("M9 6l6 6-6 6"),
   info: () => svg(["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 11v5", "M12 8h.01"]),
   wave: () => svg(["M4 10v4", "M8 7v10", "M12 4v16", "M16 7v10", "M20 10v4"]),
@@ -146,7 +146,8 @@ export function createTtsStudio({ onGenerate, onSelectModel }) {
   });
   const timeNow = h("span", { class: "tts-time" }, "0:00");
   const timeEnd = h("span", { class: "tts-time" }, "0:00");
-  const playerDownload = h("a", { class: "icon-btn", target: "_blank", rel: "noopener", download: "", "aria-label": "Download" }, ICON.download());
+  let playerUrl = "";
+  const playerDownload = saveButton(() => playerUrl, { className: "icon-btn", kind: "audio" });
   const player = h("div", { class: "tts-player", hidden: true },
     h("div", { class: "tts-player-info" }, playerTitle, playerSub),
     h("div", { class: "tts-player-center" },
@@ -200,7 +201,7 @@ export function createTtsStudio({ onGenerate, onSelectModel }) {
         h("button", { class: "tts-play", type: "button", "aria-label": active && !audio.paused ? "Pause" : "Play", onclick: () => (active ? togglePlay() : select(i, true)) },
           active && !audio.paused ? ICON.pause() : ICON.play()),
         wave,
-        h("a", { class: "icon-btn", href: g.url, target: "_blank", rel: "noopener", download: "", "aria-label": "Download" }, ICON.download()));
+        saveButton(g.url, { className: "icon-btn", kind: "audio" }));
     });
     if (st.busy) {
       cards.push(h("div", { class: "tts-card pending" },
@@ -227,7 +228,7 @@ export function createTtsStudio({ onGenerate, onSelectModel }) {
     if (!g) return;
     playerTitle.textContent = g.text.length > 70 ? `${g.text.slice(0, 70)}…` : g.text;
     playerSub.textContent = `Generation ${st.current + 1} · ${genLabel(g)}`;
-    playerDownload.href = g.url;
+    playerUrl = g.url;
     const playing = !audio.paused;
     playBtn.replaceChildren(playing ? ICON.pause() : ICON.play());
     playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
@@ -422,7 +423,7 @@ export function createTtsStudio({ onGenerate, onSelectModel }) {
           class: "tts-history-text", type: "button", title: "Use this text",
           onclick: () => { editor.value = g.text; renderFooter(); editor.focus(); },
         }, h("span", {}, g.text), h("small", {}, `Generation ${i + 1} · ${genLabel(g)}`)),
-        h("a", { class: "icon-btn", href: g.url, target: "_blank", rel: "noopener", download: "", "aria-label": "Download" }, ICON.download()));
+        saveButton(g.url, { className: "icon-btn", kind: "audio" }));
     }));
   }
 

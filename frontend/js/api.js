@@ -108,6 +108,22 @@ async function request(path, opts = {}) {
 
 const post = (path, body, extra) => request(path, { method: "POST", body, ...extra });
 
+// A file's bytes through the API (with the session), for when the storage refuses the browser.
+async function fetchBlob(path, retried = false) {
+  const headers = tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {};
+  const res = await fetch(config.API_BASE + path, { headers });
+  if (res.status === 401 && !retried && tokens.refresh) {
+    await refreshTokens();
+    return fetchBlob(path, true);
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch { /* not JSON */ }
+    throw new ApiError(res.status, detail);
+  }
+  return res.blob();
+}
+
 // POST that may answer with server-sent events ({"delta"}…, then {"done"} or {"error"}); onDelta gets each piece.
 // A JSON answer (images, voice, errors) is returned as is. Token refresh and bans work like request().
 // POST that answers with server-sent events: onEvent gets every event (a JSON object).
@@ -292,6 +308,9 @@ export const api = {
     chat_id, request: text, stream: true,
     ...(files?.length ? { files: files.map(({ name, text: body }) => ({ name, text: body })) } : {}),
   }, onDelta),
+  // saving files: a link that downloads under a readable name, or the bytes for the share sheet
+  downloadLink: (url, name) => post("/files/download", { url, name }),
+  fileBlob: (url) => fetchBlob(`/files/blob?url=${encodeURIComponent(url)}`),
   // «Clip in a minute»: a song plus video shots cut to its beat (renders into the video studio)
   clipConfig: () => request("/clip/config"),
   clipGenerate: (idea, style, instrumental) => post("/clip/generate", { idea, style, instrumental }),

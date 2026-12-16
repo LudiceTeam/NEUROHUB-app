@@ -1,4 +1,5 @@
 import { h, icon, toast } from "./dom.js";
+import { saveMedia } from "./save.js";
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 8;
@@ -96,21 +97,8 @@ export function openLightbox(items, startIndex = 0) {
   }
   const go = (delta) => { if (items.length > 1) show(index + delta); };
 
-  async function download() {
-    const { src } = items[index];
-    const name = src.split("/").pop().split("?")[0] || "image";
-    try {
-      // Cross-origin links ignore the download attribute, so go through a blob.
-      const blob = await (await fetch(src, { mode: "cors" })).blob();
-      const url = URL.createObjectURL(blob);
-      const a = h("a", { href: url, download: name });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      window.open(src, "_blank", "noopener");
-    }
+  function download(e) {
+    saveMedia(items[index].src, { kind: "image", button: e?.currentTarget });
   }
 
   // ---------- input ----------

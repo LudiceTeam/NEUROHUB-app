@@ -1,4 +1,5 @@
 import { h, icon, toast } from "./dom.js";
+import { saveMedia } from "./save.js";
 
 /**
  * Fullscreen video player in the style of the image viewer (lightbox.js): dark blurred backdrop,
@@ -89,27 +90,10 @@ export function openVideoViewer(items, startIndex = 0) {
     } catch { toast("Couldn't copy to the clipboard."); }
   }
 
-  let downloading = false;
   async function download() {
-    if (downloading) return;
     const item = items[index];
-    const name = item.name || `veora-video-${index + 1}.mp4`;
-    downloading = true;
     root.classList.add("downloading");
-    try {
-      // Cross-origin links ignore the download attribute, so go through a blob.
-      const res = await fetch(item.url, { mode: "cors" });
-      if (!res.ok) throw new Error(String(res.status));
-      const url = URL.createObjectURL(await res.blob());
-      const a = h("a", { href: url, download: name });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      window.open(item.url, "_blank", "noopener");
-    }
-    downloading = false;
+    await saveMedia(item.url, { kind: "video", name: item.name, button: downloadBtn });
     root.classList.remove("downloading");
   }
 
